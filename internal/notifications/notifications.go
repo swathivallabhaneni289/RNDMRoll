@@ -185,8 +185,9 @@ type Repository interface {
 	// Comments on the viewer's entries, replies included, except a reply to
 	// the viewer's own comment (that one is a Replies item only).
 	Comments(ctx context.Context, owner uuid.UUID, since time.Time, limit int) ([]Raw, error)
-	// Replies to the viewer's comments on posts the viewer can still see.
-	Replies(ctx context.Context, viewer uuid.UUID, since time.Time, limit int) ([]Raw, error)
+	// Replies to the viewer's comments on posts the viewer can still see
+	// (social.CanView, with the viewer's day in play dayInPlay, YYYY-MM-DD).
+	Replies(ctx context.Context, viewer uuid.UUID, dayInPlay string, since time.Time, limit int) ([]Raw, error)
 	// Follows: people who follow the viewer, made at once or by a request
 	// the viewer accepted (dated by the request).
 	Follows(ctx context.Context, owner uuid.UUID, since time.Time, limit int) ([]Raw, error)
@@ -204,8 +205,10 @@ type Repository interface {
 	// own posts and comments, dated by the viewer's own clock (decisions
 	// about the account are not among them), the newest limit and every
 	// removal that can still be asked about (SecondLookNone), and the
-	// viewer's seen time (haveSeen is false while there is none).
-	DecisionsAndSeen(ctx context.Context, viewer uuid.UUID, since time.Time, limit int) (decisions []Decision, seen time.Time, haveSeen bool, err error)
+	// viewer's seen time (haveSeen is false while there is none). A
+	// decision's Visible follows social.CanView with the viewer's day in
+	// play dayInPlay (YYYY-MM-DD).
+	DecisionsAndSeen(ctx context.Context, viewer uuid.UUID, dayInPlay string, since time.Time, limit int) (decisions []Decision, seen time.Time, haveSeen bool, err error)
 	// MarkSeen moves the seen time forward only.
 	MarkSeen(ctx context.Context, viewer uuid.UUID, at time.Time) error
 }
@@ -265,6 +268,15 @@ func (s *Service) List(ctx context.Context, viewer uuid.UUID) (List, error) {
 		return List{}, err
 	}
 	since := now.Add(-WindowDays * 24 * time.Hour)
+	// The viewer's day in play, by the same clock and zone: a reply on a
+	// friend's post dated before it is listed without the viewer's post that
+	// day (developer, 2026-11-28). The post page also caps it by the
+	// friend's own day in play (board.openBefore), since the viewer can
+	// store any zone. The bell needs no cap: a reply or a decision is only
+	// on a post the viewer commented on, which the gated post page let them
+	// see first.
+	day, _ := spin.DayInPlay(now, loc)
+	dayInPlay := day.String()
 
 	var raws []Raw
 	add := func(list []Raw, err error) error {
@@ -275,7 +287,7 @@ func (s *Service) List(ctx context.Context, viewer uuid.UUID) (List, error) {
 		if err := add(s.repo.Comments(ctx, viewer, since, MaxItems)); err != nil {
 			return List{}, err
 		}
-		if err := add(s.repo.Replies(ctx, viewer, since, MaxItems)); err != nil {
+		if err := add(s.repo.Replies(ctx, viewer, dayInPlay, since, MaxItems)); err != nil {
 			return List{}, err
 		}
 	}
@@ -346,7 +358,7 @@ func (s *Service) List(ctx context.Context, viewer uuid.UUID) (List, error) {
 	// the hides by reports, have no actor, and no switch turns them off: they
 	// are the only word the owner gets that something of theirs was hidden,
 	// removed or is back. The seen time comes with them, in the same read.
-	decisions, seen, haveSeen, err := s.repo.DecisionsAndSeen(ctx, viewer, since, MaxItems)
+	decisions, seen, haveSeen, err := s.repo.DecisionsAndSeen(ctx, viewer, dayInPlay, since, MaxItems)
 	if err != nil {
 		return List{}, err
 	}

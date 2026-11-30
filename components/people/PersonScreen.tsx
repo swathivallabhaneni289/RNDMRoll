@@ -49,8 +49,9 @@ const GENERIC = 'Something went wrong. Please try again.';
  * Requested (a tap cancels) or Following (a tap offers Unfollow). The three dots at the top right
  * hold Remove follower (when they follow you), Mute or Unmute (their posts leave your Board), Report
  * (a list of reasons) and Block. None of them is ever told. Every follow is a request, so until they accept, the page ends with "This
- * account is private."; an accepted follower sees their grid, only the days they posted too (the
- * Board rule). A tile opens the post page in the same stack. After Block the page stays, like
+ * account is private."; an accepted follower sees their grid: every older post, and the day in play's
+ * once you posted it (developer, 2026-11-28: "Their profiles should be visible all the times"). A
+ * tile opens the post page in the same stack. After Block the page stays, like
  * Instagram's (developer, 2026-10-18): who they are, zero figures, 'You blocked this account.' and
  * Unblock where Follow was. After Report the page closes, with "Report sent." over the page it
  * returns to; a report never hides a person (moderation, 2026-11-17). Someone who is gone, or who
@@ -440,7 +441,7 @@ export function PersonScreen({ id }: { id: string }) {
                 posts={page.posts}
                 width={width}
                 onOpen={openPost}
-                emptyText="Their posts show here on days you post too."
+                emptyText="Their posts will show here."
                 onPhotoError={onPhotoError}
               />
             </View>

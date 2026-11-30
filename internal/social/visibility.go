@@ -20,6 +20,15 @@ type Facts struct {
 	// entry's local_date. The gate reads posted days, never entries, so a
 	// deleted post keeps its day open and a skip never opens one.
 	ViewerPostedDay bool
+	// BeforeDayInPlay: the entry's local_date is before both the viewer's
+	// day in play and the owner's (spin.DayInPlay at the viewer's now, each
+	// in their own stored zone; board.openBefore). Such a day is open to a
+	// follower without a post of their own (developer, 2026-11-28). The
+	// owner's day is in it because the viewer can store any zone at once,
+	// and one further east would otherwise open a friend's day in play
+	// early. It is false when either has no readable zone, so then only the
+	// days the viewer posted are open.
+	BeforeDayInPlay bool
 	// Removed: an admin removed the entry (migration 0020). It is gone for
 	// everyone, its owner included.
 	Removed bool
@@ -33,9 +42,12 @@ type Facts struct {
 // CanView is THE rule. A removed entry is gone for everyone. Otherwise the
 // owner always sees their entry. Anyone else sees it only when they follow
 // the owner (accepted), nobody blocked anybody, the entry is not archived,
-// they did not report it, it is not hidden while under review, and they
-// posted that day themselves. Phase 6 adds the public branch here and
-// nowhere else.
+// they did not report it, it is not hidden while under review, and its day
+// is open to them: it is before both their day in play and the owner's, or
+// they posted that day themselves. So a friend's older posts always show on
+// their page, and a post of the day in play waits for the viewer's own post,
+// as on the Board (developer, 2026-11-28: "Their profiles should be visible
+// all the times").
 func CanView(f Facts) bool {
 	if f.Removed {
 		return false
@@ -46,7 +58,7 @@ func CanView(f Facts) bool {
 	if f.Blocked || f.Archived || f.Reported || f.UnderReview {
 		return false
 	}
-	return f.Follows && f.ViewerPostedDay
+	return f.Follows && (f.BeforeDayInPlay || f.ViewerPostedDay)
 }
 
 // CanReact is CanView for anyone but the owner.

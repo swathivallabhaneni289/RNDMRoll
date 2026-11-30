@@ -3,8 +3,8 @@ import { readPerson, type Person, type Relation, type SearchHit } from '@/lib/ap
 
 /**
  * Another person's page (GET /people/{user_id}): who they are, their four figures, the caller's
- * relation, and, only for an accepted follower, their posts grid under the Board rule (days the
- * caller posted too). Every field is read defensively, as in social.ts.
+ * relation, and, only for an accepted follower, their posts grid: every older post, and the day in
+ * play's once the caller posted it (2026-11-28). Every field is read defensively, as in social.ts.
  */
 
 /** One tile of another person's grid. */

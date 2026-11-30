@@ -246,8 +246,9 @@ func (r *PushRepo) RemoveTokens(ctx context.Context, tokens []string) error {
 //     under a writer the owner has a block with;
 //   - the top-level comment's writer gets "reply" for a reply by someone else
 //     with no block, on a post they can still see (social.CanView,
-//     postVisibleTo).
-func (r *PushRepo) CommentTargets(ctx context.Context, commentID uuid.UUID) ([]push.Target, error) {
+//     postVisibleTo, with their day in play replyDayInPlay, which the
+//     notifier reads from their own clock and zone; nil for none).
+func (r *PushRepo) CommentTargets(ctx context.Context, commentID uuid.UUID, replyDayInPlay *string) ([]push.Target, error) {
 	rows, err := r.pool.Query(ctx, `
 		select e.user_id, 'comment', c.user_id, c.entry_id, c.body, true
 		from post_comments c
@@ -266,8 +267,8 @@ func (r *PushRepo) CommentTargets(ctx context.Context, commentID uuid.UUID) ([]p
 		where c.id = $1 and c.user_id <> p.user_id
 		  and not `+blockedEither("p.user_id", "c.user_id")+`
 		  and `+commentShownTo("p.user_id", "c")+` and `+commentShownTo("p.user_id", "p")+`
-		  and `+postVisibleTo("p.user_id", "e"),
-		commentID)
+		  and `+postVisibleTo("p.user_id", "e", "$2::date"),
+		commentID, replyDayInPlay)
 	if err != nil {
 		return nil, err
 	}
@@ -281,6 +282,21 @@ func (r *PushRepo) CommentTargets(ctx context.Context, commentID uuid.UUID) ([]p
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// ReplyTo implements push.Repository.
+func (r *PushRepo) ReplyTo(ctx context.Context, commentID uuid.UUID) (uuid.UUID, bool, error) {
+	var to uuid.UUID
+	err := r.pool.QueryRow(ctx, `
+		select p.user_id from post_comments c join post_comments p on p.id = c.parent_id
+		where c.id = $1`, commentID).Scan(&to)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.UUID{}, false, nil
+	}
+	if err != nil {
+		return uuid.UUID{}, false, err
+	}
+	return to, true, nil
 }
 
 // LikeTarget implements push.Repository with the bell's rule for likes

@@ -138,10 +138,28 @@ func (w *modWorld) bell(p feedPerson) []string {
 }
 
 // pushTo lists who a push about the comment would go to, as kind:user id,
-// sorted.
+// sorted. A reply is read with its target's day in play, on their clock and
+// zone, as the notifier reads it (push.Notifier.SetClock).
 func (w *modWorld) pushTo(comment string) []string {
 	w.t.Helper()
-	targets, err := postgres.NewPushRepo(w.pool).CommentTargets(context.Background(), uuid.MustParse(comment))
+	ctx := context.Background()
+	repo := postgres.NewPushRepo(w.pool)
+	id := uuid.MustParse(comment)
+	var dayInPlay *string
+	to, isReply, err := repo.ReplyTo(ctx, id)
+	if err != nil {
+		w.t.Fatalf("the reply's target: %v", err)
+	}
+	if isReply {
+		now, zone, err := w.spinSvc.ViewerClock(ctx, to.String())
+		if err != nil {
+			w.t.Fatalf("the reply's target's clock: %v", err)
+		}
+		day, _ := spin.DayInPlay(now, zone)
+		d := day.String()
+		dayInPlay = &d
+	}
+	targets, err := repo.CommentTargets(ctx, id, dayInPlay)
 	if err != nil {
 		w.t.Fatalf("push targets: %v", err)
 	}
@@ -668,7 +686,9 @@ func TestModerationIntegration_ARemovedPostIsGoneForEveryoneAndItsDayStillCounts
 	if got := recent(); !slices.Equal(got, []string{entry, wednesday}) || tastes() != 2 {
 		t.Fatalf("the summary before: recent %v", got)
 	}
-	if ids, posts := w.grid(v, o); !slices.Equal(ids, []string{entry}) || posts != 2 {
+	// Vera posted Thursday only; Wednesday is before her day in play, so it
+	// shows too (developer, 2026-11-28), and the figure is the grid's length.
+	if ids, posts := w.grid(v, o); !slices.Equal(ids, []string{entry, wednesday}) || posts != 2 {
 		t.Fatalf("O's page as Vera before: %v, Posts %v", ids, posts)
 	}
 	if names, _ := w.locked(l); !slices.Equal(names, []string{"Olive"}) {
@@ -763,8 +783,8 @@ func TestModerationIntegration_ARemovedPostIsGoneForEveryoneAndItsDayStillCounts
 	if w.seesPost(v, entry) || w.onBoard(v, entry) {
 		t.Fatal("Vera still sees the removed post")
 	}
-	if ids, posts := w.grid(v, o); len(ids) != 0 || posts != 1 {
-		t.Fatalf("O's page as Vera after: %v, Posts %v, want Wednesday's post counted alone", ids, posts)
+	if ids, posts := w.grid(v, o); !slices.Equal(ids, []string{wednesday}) || posts != 1 {
+		t.Fatalf("O's page as Vera after: %v, Posts %v, want Wednesday's post alone, shown and counted", ids, posts)
 	}
 	if names, n := w.locked(l); len(names) != 0 || n != 0 {
 		t.Fatalf("Lou's locked card after: %v, %v posted, want no name and no count", names, n)

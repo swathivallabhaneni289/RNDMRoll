@@ -84,15 +84,35 @@ func commentShownTo(v, c string) string {
 		` or (not ` + commentReportedBy(v, c) + ` and not ` + commentUnderReview(c) + `)))`
 }
 
-// postVisibleTo is social.CanView as a where fragment, for the viewer v and
-// the post under alias e: postShownTo, and then the post is theirs, or it is
-// not archived and is by someone they follow (accepted) with no block either
-// way, on a day they posted too. It is the one copy of the rule in SQL; a
-// list that also leaves out the owner's own archived posts adds that itself
-// (visibleOwner).
-func postVisibleTo(v, e string) string {
+// noDayInPlay is the day in play to pass when the viewer has none: no
+// readable zone yet, or a read that must keep the strict rule (the Board's
+// cards). Then only the days the viewer posted are open.
+const noDayInPlay = "null::date"
+
+// dayOpenTo is a where fragment true when the date of the post under alias e
+// is open to the viewer v: it is before dip, the cut-off the caller worked
+// out (an SQL date expression such as "$3::date", null for none), or the
+// viewer has a posted day for it (developer, 2026-11-28: older posts always
+// show to a follower, and the day in play still waits for the viewer's own
+// post). The person page's cut-off is the earlier of the viewer's day in
+// play and the owner's (board.openBefore); the bell and the reply push pass
+// the viewer's own. It is never null, so it can stand as a column too.
+func dayOpenTo(v, e, dip string) string {
+	return `((` + dip + ` is not null and ` + e + `.local_date < ` + dip + `)
+		or exists (select 1 from posted_days mpd where mpd.user_id = ` + v + ` and mpd.local_date = ` + e + `.local_date))`
+}
+
+// postVisibleTo is social.CanView as a where fragment, for the viewer v, the
+// post under alias e and the cut-off dip (dayOpenTo): postShownTo, and then
+// the post is theirs, or it is not archived and is by someone they follow
+// (accepted) with no block either way, on a date before the cut-off or one
+// they posted too. It is the one copy of the rule in SQL; a list that also
+// leaves out the owner's own archived posts adds that itself (visibleOwner).
+// The caller works out dip in Go from the viewer's clock and the stored
+// zones (spin.DayInPlay), so the test clock is honoured.
+func postVisibleTo(v, e, dip string) string {
 	return `(` + postShownTo(v, e) + ` and (` + e + `.user_id = ` + v + ` or (` + e + `.archived_at is null
 		and exists (select 1 from follows mf where mf.follower_id = ` + v + ` and mf.followee_id = ` + e + `.user_id and mf.status = 'accepted')
 		and not ` + blockedEither(v, e+".user_id") + `
-		and exists (select 1 from posted_days mpd where mpd.user_id = ` + v + ` and mpd.local_date = ` + e + `.local_date))))`
+		and ` + dayOpenTo(v, e, dip) + `)))`
 }

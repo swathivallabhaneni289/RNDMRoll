@@ -241,6 +241,8 @@ func main() {
 	var pushNotifier *push.Notifier
 	if cfg.PushDriver == "expo" {
 		pushNotifier = push.NewNotifier(pushRepo, socialService, push.NewExpoSender(pushRepo, cfg.ExpoAccessToken, logger), logger)
+		// A reply's push follows its target's day in play, by the spin clock.
+		pushNotifier.SetClock(spinService)
 		boardService.SetCommentNotifier(pushNotifier)
 		socialService.SetFollowNotifier(pushNotifier)
 	}

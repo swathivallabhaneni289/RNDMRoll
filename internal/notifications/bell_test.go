@@ -36,7 +36,7 @@ func (*fakeNotes) Comments(context.Context, uuid.UUID, time.Time, int) ([]Raw, e
 	return nil, nil
 }
 
-func (*fakeNotes) Replies(context.Context, uuid.UUID, time.Time, int) ([]Raw, error) {
+func (*fakeNotes) Replies(context.Context, uuid.UUID, string, time.Time, int) ([]Raw, error) {
 	return nil, nil
 }
 
@@ -60,7 +60,7 @@ func (*fakeNotes) Bonuses(context.Context, uuid.UUID, time.Time) ([]Bonus, error
 	return nil, nil
 }
 
-func (f *fakeNotes) DecisionsAndSeen(context.Context, uuid.UUID, time.Time, int) ([]Decision, time.Time, bool, error) {
+func (f *fakeNotes) DecisionsAndSeen(context.Context, uuid.UUID, string, time.Time, int) ([]Decision, time.Time, bool, error) {
 	return nil, f.seen, f.haveSeen, nil
 }
 

@@ -41,7 +41,7 @@
 
 ## 1. Summary
 
-RNDMRoll is a daily ritual for a small group of friends. At 8 PM in your own time zone, your spin opens: you tap the wheel and it lands on a category, such as a meal, a movie, a song, a book, a place or a game. You post one real thing for it: photos, a title, a half-star rating and an optional note. Your friends' posts for that day stay locked until you post your own. Over weeks, the posts become a record of what you and your friends actually ate, watched, listened to, read, visited and played.
+RNDMRoll is a daily ritual for a small group of friends. At 8 PM in your own time zone, your spin opens: you tap the wheel and it lands on a category, such as a meal, a movie, a song, a book, a place or a game. You post one real thing for it: photos, a title, a half-star rating and an optional note. Your friends' posts for that day stay locked until you post your own; their older posts stay open on their profiles. Over weeks, the posts become a record of what you and your friends actually ate, watched, listened to, read, visited and played.
 
 **The core loop**
 
@@ -398,7 +398,7 @@ The bottom bar has three tabs: **Spin**, **Board** and **Profile**. The Spin pag
   - The page has an Edit button and a Settings gear.
 - **PROF-02.** One save for all changes, then "Saved." for 3 seconds. A username change takes effect at once. A profile photo can be replaced but not removed.
 - **PROF-03 what anyone signed in sees,** unless there is a block either way: name, username, photo, bio and four figures (Posts, Week streak, Followers and Following). Someone who doesn't follow the person sees "This account is private." in place of the posts.
-- **PROF-03 what followers see.** An accepted follower also sees the posts, for days they posted themselves, and can open the Followers and Following lists.
+- **PROF-03 what followers see.** An accepted follower also sees the posts: every post dated before the date of the most recent 8 PM that has passed, for them and for the poster alike (each in their own time zone), and a newer post once they posted that day themselves. They can open each post, like it and comment on it, and can open the Followers and Following lists. The Posts figure counts the same posts, for anyone who opens the page.
 - **PROF-03 the menu.** The three dots hold Remove follower (only when they follow you), Mute, Report and Block. After Report the app says "Report sent." and goes back. A report never hides a person: their page still opens (SAFE-01).
 - **Week streak.** The number of weeks in a row that met the goal, ending this week or last week, so a week in progress never breaks it.
 
@@ -431,7 +431,7 @@ The bottom bar has three tabs: **Spin**, **Board** and **Profile**. The Spin pag
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
-| BRD-01 | The Board shows posts from people you follow, and your own, for days you posted | P0 | Built |
+| BRD-01 | The Board shows only the day in play's posts (8 PM to 8 PM) from people you follow, and your own. Older posts live on each person's profile | P0 | Built |
 | BRD-02 | The day in play is locked until you post for it | P0 | Built |
 | BRD-03 | A skipped day shows its own message | P0 | Built |
 | BRD-04 | Following nobody shows a prompt to find people | P0 | Built |
@@ -441,8 +441,8 @@ The bottom bar has three tabs: **Spin**, **Board** and **Profile**. The Spin pag
 **Acceptance criteria and rules**
 
 - **BRD-01 layout.**
-  - Two cards per row; days newest first, posts newest first within a day; 5 days per page.
-  - Earlier days have headings such as "Yesterday" or "WED, OCT 8".
+  - Two cards per row, posts newest first.
+  - Only the day in play's posts show, from 8 PM to the next 8 PM. Earlier days never show on the Board, even after a lock or a skip. Older posts live on each person's profile.
   - Pull to refresh.
 - **BRD-01 a card.** The first photo, the name, the category, the title, the stars and "Late" when the post was late. Muted people are left out.
 - **BRD-02 while locked.**
@@ -665,7 +665,7 @@ These rules decide what counts. The server owns all of them.
 | Week streak | Weeks in a row that met the goal, ending this week or last |
 | Spins figure | Days spun; a bonus spin doesn't add one |
 | Day in play (Board) | The date of the most recent 8:00 PM that has passed, or today for a person who made a first spin today or has never spun |
-| Who sees a post | Nobody in the app once an admin removed it, the author included. Otherwise the author always. Anyone else only if they follow the author (accepted), there is no block either way, the post isn't archived, they haven't reported it, it isn't hidden under review, and they posted for that date themselves. On the admin page, an admin also sees a reported post in full, with every photo, and a removed post until it is deleted. |
+| Who sees a post | Nobody in the app once an admin removed it, the author included. Otherwise the author always. Anyone else only if they follow the author (accepted), there is no block either way, the post isn't archived, they haven't reported it, it isn't hidden under review, and the post's date is before both their day in play and the author's (the most recent 8 PM that has passed, each in their own time zone), or they posted for that date themselves. So older posts always show on the author's page, and the day in play's posts wait for their own post. The author's day is in it because anyone can change their own time zone at once: one further east would otherwise open a friend's day in play early. On the admin page, an admin also sees a reported post in full, with every photo, and a removed post until it is deleted. |
 | Who sees a comment | Anyone who can see the post, except: a comment by someone they blocked or who blocked them, or whose account is disabled or being deleted; a comment they reported; a comment the post's author hid, seen only by its writer and the post's author; a comment hidden under review, seen only by its writer; and a removed comment, seen by nobody in the app. A reply shows only with the comment it answers. |
 | Who sees a like | Only the post's owner, as the number beside the heart and the Likes list. Everyone else sees only their own heart. A like by someone the owner blocked or who blocked them, or whose account is disabled or being deleted, never shows or counts, and neither does one by someone who no longer follows the owner, until a new follow request is accepted. Liking needs the same right to see the post as commenting, and turning comments off doesn't stop it. |
 | Hidden under review | 3 or more open reports on a post or comment from people whose accounts aren't disabled or being deleted. Worked out live from the open reports, never stored. The log only notes the report that hid it, for the owner's bell. |
@@ -710,7 +710,7 @@ These rules decide what counts. The server owns all of them.
 
 ### Performance
 
-- Page sizes: Board 5 days (up to 10), person page 21 posts (up to 60), post history 20 (up to 50). Single lists with no more pages: notifications (at most 50, from the last 30 days, plus any removal that can still be asked about), search 20, suggestions 20.
+- Page sizes: Board one day (the day in play), person page 21 posts (up to 60), post history 20 (up to 50). Single lists with no more pages: notifications (at most 50, from the last 30 days, plus any removal that can still be asked about), search 20, suggestions 20.
 - Camera photos and most library photos are saved as 80% JPEGs on the phone before upload. Library PNG files are saved again as PNG, and WebP files go up unchanged. Photos are cached on the phone after the first view.
 - A Spin page load is normally one request; when the zone is reported, that answer carries the page's state. On the server, eight of the state's reads go to the database together in one batch, the 5-second lock limit is sent with the start of the transaction, and two database connections stay open while idle.
 - **Later:** keep the Spin page's last state on the phone across launches, so a cold start shows it at once; fewer database round trips behind the bell's dot; and a new person's state row and starting wheel written in one statement.
@@ -721,7 +721,7 @@ These rules decide what counts. The server owns all of them.
 - VoiceOver labels and hints on the app's controls. The wheel announces "Your spin is {word}." Posted and Skipped are announced when they change.
 - A box with a problem has it as its VoiceOver hint. A grey button that answers a tap is not read as dimmed, and its hint names what is missing, such as "Still needed: birthday and username." After the tap, VoiceOver says the first problem.
 - Reduce Motion: no spin, no sliding sheets, no photo reveals, no heart pop, and a still background.
-- Larger Text is honoured. The shared text style stops at 1.3 times, so page headers don't break. A few labels, such as the Board's day headings, have no cap yet.
+- Larger Text is honoured. The shared text style stops at 1.3 times, so page headers don't break. A few labels, such as the Board's day heading, have no cap yet.
 - Most touch targets are at least 44 points. A few are smaller: View all comments, a comment's name and photo, and the Terms and Privacy words on sign-up.
 - Text contrast: ink 17.3:1 and muted grey 5.8:1 on the page colour.
 - **Launch:** walk Reduce Motion and VoiceOver on a device (not yet walked).
@@ -1011,7 +1011,9 @@ These are the product decisions I made along the way, with the reason and the co
 | Nov 25 | Likes send a phone notification too, with a Likes switch in Settings | "it should send notifications" | One more kind of push, once per person and post a day; the Likes switch turns it off |
 | Nov 25 | Find your friends ends with Skip for now, as the photo page does, in place of Done; it turns into Continue once the person follows someone or sends the link. Both pages' Skip for now is an outlined button, like Log in on the first screen, not grey text, and Find your friends has a line above it saying where to find friends later | "instead of doing done, you should add skip for now again for this one also, because done doesn't make sense", then "instead of keeping it grey can we do something more better in detail" (picked from three looks) | None recorded |
 | Nov 26 | A like shows and counts only while the person who gave it follows the poster; it comes back when a new follow is accepted | "do the small fixes" (a like outlived an unfollow, and its maker could no longer undo it) | A like by someone who left is hidden, not deleted |
-| Nov 27 | The posts grid on Profile and on a person's page runs edge to edge, right under the line above it, three 3 by 4 tiles a row, and every photo shows whole: one that isn't 3 by 4 gets plain bands instead of being trimmed. Side margins, full and small, were tried and dropped | "the picture got cut off in the grid", full margins looked "compressed", then "its fine if it starts from the edge but dont cut the photo" and "dont leave the gap on the top" | Tall or wide photos show smaller, with bands, unlike Instagram's trimmed tiles |
+| Nov 27 | The posts grid on Profile and on a person's page runs edge to edge, right under the line above it, three 3 by 4 tiles a row. Every photo fills its tile, centred, as on Instagram. Side margins, full and small, were tried and dropped, and so were plain bands around tall photos | "the picture got cut off in the grid", full margins looked "compressed", "its fine if it starts from the edge", then the bands looked odd: "align the picture well" | A photo that isn't 3 by 4 loses an even strip at two edges in its tile |
+| Nov 27 | The Board shows only the day in play's posts, 8 PM to 8 PM. Earlier days are gone from it, also under a lock or a skip; older posts live on each person's profile | "on board only that days posts should be shown" | Earlier days are only on each person's page; a demo needs the friends to post that day |
+| Nov 28 | A friend's posts from before your day in play always show on their profile and their post pages, and take likes and comments, whether or not you posted that day. The day in play's posts still wait for your own post, on the profile too, and the Board is unchanged. The Posts figure counts what the grid shows | "Their profiles should be visible all the times. Their boards are the stuff that should be shown when I post. The grid is located in the profile page. That should be visible." | A skipped or missed day no longer hides that day's posts once it has passed. Before 8 PM last night's posts still wait for your post for last night, also for a new account whose first spin already put its Board on today. A friend west of you opens their latest day at their own 8 PM, not yours |
 
 ## 18. Out of scope and future ideas
 

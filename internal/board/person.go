@@ -66,13 +66,21 @@ type PersonPost struct {
 }
 
 // PersonPosts is one page of owner's grid as the viewer sees it, newest
-// first: the same rule as the Board (an accepted follow, no block either
-// way, not archived, only days the viewer posted too, and nothing removed,
-// under review or reported by the viewer). before is the
-// date of the last tile of the page before (DecodePersonCursor). next, the
-// date of this page's last tile, is set when more may follow.
+// first, by social.CanView: an accepted follow, no block either way, not
+// archived, nothing removed, under review or reported by the viewer, and a
+// date before the cut-off (openBefore: the earlier of the viewer's day in
+// play and the owner's) or one the viewer posted too. So a friend's older
+// posts always show, and a post of the day in play waits for the viewer's
+// own post, as on the Board (developer, 2026-11-28: "The grid is located in
+// the profile page. That should be visible."). before is the date of the
+// last tile of the page before (DecodePersonCursor). next, the date of this
+// page's last tile, is set when more may follow.
 func (s *Service) PersonPosts(ctx context.Context, viewer, owner uuid.UUID, before *string, limit int) ([]PersonPost, *string, error) {
-	rows, err := s.repo.PersonEntries(ctx, viewer, owner, before, limit+1)
+	dip, err := s.personOpenBefore(ctx, viewer, owner)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := s.repo.PersonEntries(ctx, viewer, owner, dip, before, limit+1)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,7 +90,7 @@ func (s *Service) PersonPosts(ctx context.Context, viewer, owner uuid.UUID, befo
 		last := rows[limit-1].LocalDate
 		next = &last
 	}
-	// Every listed row passed the rule in SQL.
+	// Every listed row passed the rule in SQL, its day open to the viewer.
 	f := social.Facts{Follows: true, ViewerPostedDay: true}
 	out := make([]PersonPost, 0, len(rows))
 	for _, r := range rows {
@@ -104,10 +112,15 @@ func (s *Service) PersonPosts(ctx context.Context, viewer, owner uuid.UUID, befo
 // PersonPostCount is the Posts figure of a person's page: their posts,
 // archived ones left out. Anyone who can open the page sees it. It also
 // leaves out what moderation keeps from the viewer (removed, under review,
-// reported by them), as the grid does. It still counts posts on days the
-// viewer did not post, which the grid does not show.
+// reported by them) and a post dated on or after the cut-off (openBefore,
+// the same one the grid uses) on a day the viewer has not posted, as the
+// grid does. So for a follower it is the grid's length.
 func (s *Service) PersonPostCount(ctx context.Context, viewer, owner uuid.UUID) (int, error) {
-	return s.repo.PostCount(ctx, viewer, owner)
+	dip, err := s.personOpenBefore(ctx, viewer, owner)
+	if err != nil {
+		return 0, err
+	}
+	return s.repo.PostCount(ctx, viewer, owner, dip)
 }
 
 // SetCommentHidden hides or shows a comment on the viewer's own post. Only

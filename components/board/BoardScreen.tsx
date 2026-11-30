@@ -23,7 +23,8 @@ type Row =
 
 /**
  * The server's days as one flat list: a heading for every day but the day in play (the page's
- * overline names it), then the cards two to a row in the order sent.
+ * overline names it), then the cards two to a row in the order sent. The server now sends the day
+ * in play only, so no heading shows. The headings stay for an older server that still sends more.
  */
 function toRows(days: BoardDay[]): Row[] {
   const rows: Row[] = [];
@@ -64,9 +65,11 @@ export type BoardScreenProps = {
  * The Board tab (05-UI-SPEC section 3 with the follow wording of 05-FOLLOW-OVERRIDES, the
  * developer's pictures 08 and 09). A fixed header ('Board', a search field that opens Search, and
  * the day in play under them as the first day heading; the bell lives on the Spin page only, 2026-10-16), then what the server says: no follows (a prompt and 'Find people'), locked
- * (the locked card over grey tiles), skipped, or unlocked (the two-column grid). Under a lock or a
- * skip the earlier days the person posted still follow. Plain light cards, nothing blurs or fades.
- * The list pages as the end comes into view, pulls to refresh and reloads on every focus.
+ * (the locked card over grey tiles), skipped, or unlocked (the two-column grid). The Board shows
+ * only the day in play, never earlier days (developer, 2026-11-27). Its posts show once you posted
+ * that day, yours too. Locked and skipped show their block with nothing under it. Earlier posts are
+ * on each person's page. Plain light cards, nothing blurs or fades. The list pulls to refresh and
+ * reloads on every focus. It still asks for a next page when the server sends one; it sends none now.
  */
 export function BoardScreen({ onFindPeople, onOpenCard, onLog, onSpin }: BoardScreenProps) {
   const openPerson = useOpenPerson();

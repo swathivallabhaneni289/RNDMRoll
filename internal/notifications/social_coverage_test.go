@@ -53,6 +53,8 @@ type socialNotes struct {
 	seen                                           time.Time
 	haveSeen                                       bool
 	reads                                          []socialRead
+	// dayInPlay keeps the day in play each read that takes one was given.
+	dayInPlay []string
 }
 
 func (n *socialNotes) read(name string, since time.Time, limit int) {
@@ -64,7 +66,8 @@ func (n *socialNotes) Comments(_ context.Context, _ uuid.UUID, since time.Time, 
 	return n.comments, nil
 }
 
-func (n *socialNotes) Replies(_ context.Context, _ uuid.UUID, since time.Time, limit int) ([]Raw, error) {
+func (n *socialNotes) Replies(_ context.Context, _ uuid.UUID, dayInPlay string, since time.Time, limit int) ([]Raw, error) {
+	n.dayInPlay = append(n.dayInPlay, dayInPlay)
 	n.read("replies", since, limit)
 	return n.replies, nil
 }
@@ -94,7 +97,8 @@ func (n *socialNotes) Bonuses(_ context.Context, _ uuid.UUID, since time.Time) (
 	return n.bonuses, nil
 }
 
-func (n *socialNotes) DecisionsAndSeen(_ context.Context, _ uuid.UUID, since time.Time, limit int) ([]Decision, time.Time, bool, error) {
+func (n *socialNotes) DecisionsAndSeen(_ context.Context, _ uuid.UUID, dayInPlay string, since time.Time, limit int) ([]Decision, time.Time, bool, error) {
+	n.dayInPlay = append(n.dayInPlay, dayInPlay)
 	n.read("decisions", since, limit)
 	return n.decisions, n.seen, n.haveSeen, nil
 }
@@ -215,6 +219,11 @@ func TestSocialCoverage_TheBellKeepsTheNewest50FromTheLast30Days(t *testing.T) {
 	// and comments, which take the same window and limit.
 	if len(notes.reads) != 8 {
 		t.Fatalf("the reads: %+v, want all eight", notes.reads)
+	}
+	// The replies and the decisions are read with the viewer's day in play,
+	// by the list's own clock and zone: 9 PM on Monday Nov 16 is that day.
+	if !slices.Equal(notes.dayInPlay, []string{"2026-11-16", "2026-11-16"}) {
+		t.Fatalf("the day in play read with: %v, want 2026-11-16 for the replies and the decisions", notes.dayInPlay)
 	}
 }
 

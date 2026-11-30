@@ -428,7 +428,7 @@ func TestModerationBellIntegration_NoAddressAndNoAccountItems(t *testing.T) {
 		"entry_id": nil, "photo_url": ""}, "contact", "second_look")
 
 	// The read itself leaves the account's rows out.
-	rows, err := postgres.NewNotificationsRepo(w.pool).Decisions(context.Background(), uuid.MustParse(b.id), time.Time{}, 50)
+	rows, err := postgres.NewNotificationsRepo(w.pool).Decisions(context.Background(), uuid.MustParse(b.id), "2026-10-08", time.Time{}, 50)
 	if err != nil || len(rows) != 1 || rows[0].Item != "post" || rows[0].Action != "removed" {
 		t.Fatalf("the read: %+v (err %v), want only the post's removal", rows, err)
 	}

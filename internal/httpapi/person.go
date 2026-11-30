@@ -1,6 +1,7 @@
 // Package httpapi: person.go serves another person's page (GET
 // /people/:user_id): their name, photo and numbers, the caller's relation,
-// and, for an accepted follower only, the posts grid under the Board rule.
+// and, for an accepted follower only, the posts grid: every post from before
+// the day in play, and the day in play once the caller posted it.
 // A block by them, an unknown id and yourself are all 404 not_found; when the
 // caller blocked them the head comes back with relation "blocked", zero
 // figures and no posts (like Instagram's page of someone you blocked).

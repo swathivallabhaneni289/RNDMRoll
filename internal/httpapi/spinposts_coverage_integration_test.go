@@ -4,7 +4,7 @@ package httpapi
 // may see a post while a follow is not accepted, a day that stays open after
 // your own post is deleted or archived, the Late flag on the cards, the whole
 // post in photo order, the locked card's names, the per-person limits of the
-// Board routes, the Board's page size and refusals, and the Spins figure.
+// Board routes, the Board's one day and refusals, and the Spins figure.
 // Every name in this file starts with spinposts or TestSpinposts.
 
 import (
@@ -251,8 +251,11 @@ func TestSpinpostsBoard_AFollowNotAcceptedShowsNothingOfTheAuthor(t *testing.T) 
 // G02. A day stays posted after the viewer's own post is deleted or archived
 // (POST-05, POST-06, the Posted day rule): the Board stays open for it and
 // friends' posts still open. The viewer's own archived card is off their own
-// Board, though they can open it. A posted date with no card left is not
-// listed. A day the viewer skipped never shows a friend's post.
+// Board, though they can open it. Only the day in play is listed, never an
+// earlier day, and a day in play with no card left is not listed either. A
+// day the viewer skipped hides a friend's post while it is in play; once it
+// is before the day in play the post opens on its own page, never on the
+// Board (developer, 2026-11-28).
 func TestSpinpostsBoard_YourOwnPostGoneStillOpensTheDay(t *testing.T) {
 	w := newFeedWorld(t)
 	a := w.person("g2_alice", "Alice Ames")
@@ -295,23 +298,24 @@ func TestSpinpostsBoard_YourOwnPostGoneStillOpensTheDay(t *testing.T) {
 	b7 := w.postAt(b, d7, 20, 45)
 	w.at(d7, 21, 0)
 	got = w.board(a, "?limit=10")
-	if got["state"] != "unlocked" || strings.Join(spinpostsDays(t, got), ",") != d7+","+d6 {
-		t.Fatalf("after A deletes: %v", got)
+	if got["state"] != "unlocked" || strings.Join(spinpostsDays(t, got), ",") != d7 || got["next_before"] != nil {
+		t.Fatalf("after A deletes, the Board lists %v, want only %s (Oct 6 is off): %v", spinpostsDays(t, got), d7, got)
 	}
-	if cards := spinpostsDayCards(t, got); strings.Join(cards[d7], ",") != b7 || strings.Join(cards[d6], ",") != b6 {
+	if cards := spinpostsDayCards(t, got); strings.Join(cards[d7], ",") != b7 {
 		t.Fatalf("after A deletes: %v", cards)
 	}
 	w.ok(a, http.MethodGet, "/v1/posts/"+b7, nil)
 	spinpostsWantPostHidden(w, a, a7, "A's deleted post")
 
 	// Oct 8: A posts and deletes it, and nobody else posts. Oct 8 is posted
-	// with no card: not listed, never an empty day.
+	// with no card: not listed, never an empty day, and no earlier day shows
+	// in its place.
 	a8 := w.postAt(a, d8, 20, 30)
 	w.at(d8, 20, 35)
 	w.ok(a, http.MethodPost, "/v1/entries/"+a8+"/delete", map[string]any{})
 	w.at(d8, 21, 0)
 	got = w.board(a, "?limit=10")
-	if got["state"] != "unlocked" || got["day_label"] != "today" || strings.Join(spinpostsDays(t, got), ",") != d7+","+d6 {
+	if got["state"] != "unlocked" || got["day_label"] != "today" || len(spinpostsDays(t, got)) != 0 || got["next_before"] != nil {
 		t.Fatalf("a posted day with no card left: %v", got)
 	}
 	for date, ids := range spinpostsDayCards(t, got) {
@@ -320,8 +324,14 @@ func TestSpinpostsBoard_YourOwnPostGoneStillOpensTheDay(t *testing.T) {
 		}
 	}
 
-	// The skipped day never opened, whatever came after.
-	spinpostsWantPostHidden(w, a, b5, "a skipped day, later")
+	// The skipped day is before the day in play now: B's post opens, can be
+	// liked, and is still on no Board.
+	if post := w.ok(a, http.MethodGet, "/v1/posts/"+b5, nil); post["can_react"] != true || post["can_comment"] != true {
+		t.Fatalf("a skipped day, later: %v", post)
+	}
+	if cards := spinpostsDayCards(t, w.board(a, "?limit=10")); len(cards) != 0 {
+		t.Fatalf("a skipped day, later, is on the Board: %v", cards)
+	}
 }
 
 // G03. SPIN-06: late posts show Late on the Board. A card's late is its
@@ -512,10 +522,12 @@ func TestSpinpostsBoardRoutes_AreLimitedPerPersonAMinute(t *testing.T) {
 	}
 }
 
-// G11. The Board's page is 5 days by default and up to 10 (section 10,
-// Performance). A post id that is not a UUID is 404 not_found on the post,
-// its reaction and its comments. An account with no zone gets the time_zone
-// field error from the Board, never a 500.
+// G11. The Board lists only the day in play, whatever the limit (still 1 to
+// 10), with next_before always null, though the viewer posted the six days
+// before it too (they live on each person's page). A post id that is not a
+// UUID is 404 not_found on the post, its reaction and its comments. An
+// account with no zone gets the time_zone field error from the Board, never
+// a 500.
 func TestSpinpostsBoard_PageSizeAndRefusals(t *testing.T) {
 	w := newFeedWorld(t)
 	a := w.person("g11_alice", "Alice Ames")
@@ -529,17 +541,18 @@ func TestSpinpostsBoard_PageSizeAndRefusals(t *testing.T) {
 	}
 	w.at("2026-10-08", 21, 0)
 
-	got := w.board(a, "")
-	if days := spinpostsDays(t, got); strings.Join(days, ",") != "2026-10-08,2026-10-07,2026-10-06,2026-10-05,2026-10-04" || got["next_before"] != "2026-10-04" {
-		t.Fatalf("the default page: %v next_before %v", days, got["next_before"])
+	for _, q := range []string{"", "?limit=1", "?limit=10", "?before=2026-10-09"} {
+		got := w.board(a, q)
+		if days := spinpostsDays(t, got); strings.Join(days, ",") != "2026-10-08" || got["next_before"] != nil {
+			t.Fatalf("%q: %v next_before %v, want only 2026-10-08 and null", q, days, got["next_before"])
+		}
+		if cards := spinpostsDayCards(t, got)["2026-10-08"]; len(cards) != 2 {
+			t.Fatalf("%q: the day in play has both posts: %v", q, got)
+		}
 	}
-	got = w.board(a, "?limit=10")
-	if days := spinpostsDays(t, got); len(days) != 7 || got["next_before"] != nil {
-		t.Fatalf("limit=10: %v next_before %v", days, got["next_before"])
-	}
-	for _, d := range spinpostsDayCards(t, got) {
-		if len(d) != 2 {
-			t.Fatalf("every day has both posts: %v", got)
+	for _, q := range []string{"?before=2026-10-08", "?before=2026-10-07&limit=10"} {
+		if got := w.board(a, q); len(spinpostsDays(t, got)) != 0 || got["next_before"] != nil {
+			t.Fatalf("%q: no earlier day, never a next page: %v", q, got)
 		}
 	}
 

@@ -99,28 +99,6 @@ func (r *BoardRepo) EntryFor(ctx context.Context, viewer, id uuid.UUID) (board.E
 	return rows[0], nil
 }
 
-// PostedDates implements board.Repository.
-func (r *BoardRepo) PostedDates(ctx context.Context, viewer uuid.UUID, upTo string, before *string, limit int) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `
-		select local_date::text from posted_days
-		where user_id = $1 and local_date <= $2::date and ($3::date is null or local_date < $3::date)
-		order by local_date desc
-		limit $4`, viewer, upTo, before, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
-}
-
 // notMuted is the where fragment "the viewer $1 has not muted the person
 // whose id is col": a mute takes their posts off the Board (and its counts)
 // and nothing else.
@@ -128,17 +106,22 @@ func notMuted(col string) string {
 	return `not exists (select 1 from mutes m where m.muter_id = $1 and m.muted_id = ` + col + `)`
 }
 
-// visibleOwner is the where fragment of the list rule for entry alias e and
-// viewer $1: social.CanView (postVisibleTo), and archived entries are never
-// listed, the viewer's own included.
-var visibleOwner = `e.archived_at is null and ` + postVisibleTo("$1::uuid", "e")
+// visibleOwner is the where fragment of the list rule for entry alias e,
+// viewer $1 and the cut-off dip (postVisibleTo): social.CanView,
+// and archived entries are never listed, the viewer's own included.
+func visibleOwner(dip string) string {
+	return `e.archived_at is null and ` + postVisibleTo("$1::uuid", "e", dip)
+}
 
-// Cards implements board.Repository. The dates are the viewer's posted
-// dates; visibleOwner checks the posted day of someone else's post too, as
-// the rule it shares with the other reads, at the cost of one key probe.
+// Cards implements board.Repository. The Board passes one date, the day in
+// play, which the viewer posted. It reads with no day in play (noDayInPlay),
+// so a card's date is open only when the viewer posted it: the Board's rule
+// stays exactly what it was, whatever dates are asked for. visibleOwner
+// checks the posted day of someone else's post, as the rule it shares with
+// the other reads, at the cost of one key probe.
 func (r *BoardRepo) Cards(ctx context.Context, viewer uuid.UUID, dates []string) ([]board.EntryRow, error) {
 	rows, err := r.pool.Query(ctx, boardEntrySelect+`
-		where e.local_date = any($2::date[]) and `+visibleOwner+` and `+notMuted("e.user_id")+`
+		where e.local_date = any($2::date[]) and `+visibleOwner(noDayInPlay)+` and `+notMuted("e.user_id")+`
 		order by e.local_date desc, e.created_at desc, e.id desc`, viewer, dates)
 	if err != nil {
 		return nil, err

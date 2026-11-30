@@ -632,27 +632,43 @@ func TestBoardIntegration_TheGate(t *testing.T) {
 	w.ok(b, http.MethodPost, "/v1/entries/"+bEntry+"/unarchive", map[string]any{})
 	w.ok(a, http.MethodGet, "/v1/posts/"+bEntry, nil)
 
-	// Earlier days and paging: the next evening A is locked, yesterday stays readable.
+	// Only the day in play: the next evening A is locked, and the day before
+	// is off the Board, though A posted it (older posts are on each person's
+	// page). Nobody posted the new day yet.
 	const next = "2026-10-09"
 	w.at(next, 21, 0)
 	got = w.board(a, "")
-	if got["state"] != "locked" || strings.Join(cardIDs(t, got), ",") != aEntry+","+bEntry {
-		t.Fatalf("locked with yesterday: %v", got)
+	if got["state"] != "locked" || len(got["days"].([]any)) != 0 || got["next_before"] != nil ||
+		dig(t, got, "locked", "posted_count") != float64(0) {
+		t.Fatalf("locked the next evening: %v", got)
 	}
-	if label := dig(t, got["days"].([]any)[0], "label"); label != "yesterday" {
-		t.Fatalf("yesterday label: %v", label)
-	}
-	// Before 8 PM the day in play is last night.
+	// Before 8 PM the day in play is last night, which A posted: it is the
+	// one day listed.
 	w.at(next, 9, 0)
-	if got := w.board(a, ""); got["day_label"] != "last_night" || got["state"] != "unlocked" {
+	got = w.board(a, "")
+	if got["day_label"] != "last_night" || got["state"] != "unlocked" || strings.Join(cardIDs(t, got), ",") != aEntry+","+bEntry ||
+		got["next_before"] != nil {
 		t.Fatalf("morning: %v", got)
 	}
-	w.post(a, next)
-	if got := w.board(a, "?limit=1"); got["next_before"] != next || len(got["days"].([]any)) != 1 {
-		t.Fatalf("page 1: %v", got)
+	if d := got["days"].([]any); len(d) != 1 || dig(t, d[0], "local_date") != day || dig(t, d[0], "label") != "today" {
+		t.Fatalf("morning days: %v", d)
 	}
-	if got := w.board(a, "?limit=1&before="+next); got["next_before"] != nil || dig(t, got["days"].([]any)[0], "local_date") != day {
-		t.Fatalf("page 2: %v", got)
+	// Both post the new day: it alone is listed, whatever the limit, with no
+	// next page, and nothing is listed before it.
+	bNext := w.postAt(b, next, 20, 31)
+	aNext := w.postAt(a, next, 20, 32)
+	for _, q := range []string{"", "?limit=1", "?limit=10", "?before=2026-10-10"} {
+		got := w.board(a, q)
+		d := got["days"].([]any)
+		if got["state"] != "unlocked" || got["next_before"] != nil || len(d) != 1 || dig(t, d[0], "local_date") != next ||
+			strings.Join(cardIDs(t, got), ",") != aNext+","+bNext {
+			t.Fatalf("the new day %q: %v", q, got)
+		}
+	}
+	for _, q := range []string{"?limit=1&before=" + next, "?before=" + day} {
+		if got := w.board(a, q); got["next_before"] != nil || len(got["days"].([]any)) != 0 {
+			t.Fatalf("before the day in play %q: %v", q, got)
+		}
 	}
 	for q, field := range map[string]string{"?limit=0": "limit", "?limit=11": "limit", "?before=10-08": "before"} {
 		if got := w.call(a, http.MethodGet, "/v1/board"+q, nil, http.StatusBadRequest); got["field"] != field {
@@ -660,11 +676,13 @@ func TestBoardIntegration_TheGate(t *testing.T) {
 		}
 	}
 
-	// Blocked: hidden both ways.
+	// Blocked: hidden both ways. B's card of the day in play (listed above)
+	// goes.
 	w.ok(a, http.MethodPost, "/v1/me/blocks", map[string]any{"user_id": b.id})
 	w.call(a, http.MethodGet, "/v1/posts/"+bEntry, nil, http.StatusNotFound)
+	w.call(a, http.MethodGet, "/v1/posts/"+bNext, nil, http.StatusNotFound)
 	for _, id := range cardIDs(t, w.board(a, "")) {
-		if id == bEntry {
+		if id == bEntry || id == bNext {
 			t.Fatal("a blocked person's card is listed")
 		}
 	}

@@ -6,8 +6,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-
-	"github.com/swathivallabhaneni289/RNDMRoll/internal/spin"
 )
 
 // CleanComment trims the text and turns \r\n into \n. It must be 1 to 140
@@ -85,19 +83,6 @@ func Decide(followsAnyone, posted, skipped bool) string {
 		return StateSkipped
 	default:
 		return StateLocked
-	}
-}
-
-// DayLabel names a listed date against the day in play: today, yesterday
-// (the calendar date before it), else earlier.
-func DayLabel(date, dayInPlay spin.Date) string {
-	switch spin.CivilDaysBetween(date, dayInPlay) {
-	case 0:
-		return LabelToday
-	case 1:
-		return LabelYesterday
-	default:
-		return LabelEarlier
 	}
 }
 

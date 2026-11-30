@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/social"
+	"github.com/swathivallabhaneni289/RNDMRoll/internal/spin"
 )
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -181,9 +182,20 @@ type fakeRepo struct {
 	owner uuid.UUID
 	liked bool
 	reads atomic.Int32
+	// replyTo answers ReplyTo (isReply false: the comment is no reply), and
+	// replyDayInPlay keeps what CommentTargets was last given.
+	replyTo        uuid.UUID
+	isReply        bool
+	replyDayInPlay *string
 }
 
-func (f *fakeRepo) CommentTargets(context.Context, uuid.UUID) ([]Target, error) {
+func (f *fakeRepo) ReplyTo(context.Context, uuid.UUID) (uuid.UUID, bool, error) {
+	f.reads.Add(1)
+	return f.replyTo, f.isReply, nil
+}
+
+func (f *fakeRepo) CommentTargets(_ context.Context, _ uuid.UUID, replyDayInPlay *string) ([]Target, error) {
+	f.replyDayInPlay = replyDayInPlay
 	f.reads.Add(1)
 	return f.targets, nil
 }
@@ -459,5 +471,69 @@ func TestNotifierLikeMemoIsPrunedAndBounded(t *testing.T) {
 	w.at = w.at.Add(likeMemoFor + likePrunePause)
 	if !w.n.claimLike(w.otherEntry, w.bob) || len(w.n.liked) != 1 {
 		t.Fatalf("a day later the memo holds %d, want only the new like", len(w.n.liked))
+	}
+}
+
+// zoneClock is Clock with one now and zone for everyone, or no zone at all
+// (missing). asked keeps whose clock was read.
+type zoneClock struct {
+	now     time.Time
+	zone    *time.Location
+	missing bool
+	asked   []string
+}
+
+func (c *zoneClock) ViewerClock(_ context.Context, userID string) (time.Time, *time.Location, error) {
+	c.asked = append(c.asked, userID)
+	if c.missing {
+		return time.Time{}, nil, spin.ErrZoneMissing
+	}
+	return c.now, c.zone, nil
+}
+
+// A reply's push is read with the day in play of the person it goes to, the
+// top-level comment's writer, on their clock and zone, so it follows their
+// bell (developer, 2026-11-28: older posts are open to a follower). With no
+// clock, no zone yet, or a comment that is no reply, it is read with none:
+// only the days they posted.
+func TestNotifierReplyTargetsDayInPlay(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cara := uuid.New()
+	// 7 PM in New York on November 28: before 8 PM, so the 27th is in play.
+	before8 := time.Date(2026, 11, 28, 19, 0, 0, 0, ny)
+	cases := []struct {
+		name    string
+		clock   *zoneClock
+		isReply bool
+		want    string
+	}{
+		{"a reply, before 8 PM", &zoneClock{now: before8, zone: ny}, true, "2026-11-27"},
+		{"a reply, after 8 PM", &zoneClock{now: before8.Add(90 * time.Minute), zone: ny}, true, "2026-11-28"},
+		{"a reply to someone with no zone yet", &zoneClock{missing: true}, true, ""},
+		{"a comment that is no reply", &zoneClock{now: before8, zone: ny}, false, ""},
+		{"no clock set", nil, true, ""},
+	}
+	for _, c := range cases {
+		repo := &fakeRepo{replyTo: cara, isReply: c.isReply}
+		n := NewNotifier(repo, &fakePeople{}, &recorder{}, quiet())
+		if c.clock != nil {
+			n.SetClock(c.clock)
+		}
+		n.CommentAdded(uuid.New())
+		n.Wait()
+		got := repo.replyDayInPlay
+		if c.want == "" {
+			if got != nil {
+				t.Errorf("%s: read with %s, want no day in play", c.name, *got)
+			}
+		} else if got == nil || *got != c.want {
+			t.Errorf("%s: read with %v, want %s", c.name, got, c.want)
+		}
+		if c.clock != nil && c.isReply && (len(c.clock.asked) != 1 || c.clock.asked[0] != cara.String()) {
+			t.Errorf("%s: the clocks read: %v, want only the reply's target", c.name, c.clock.asked)
+		}
 	}
 }

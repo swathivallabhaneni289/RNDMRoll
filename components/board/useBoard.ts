@@ -5,7 +5,10 @@ import { getBoard, type Board, type BoardDay } from '@/lib/api/board';
 import { useForegroundReload } from '@/lib/api/useForegroundReload';
 import { useSession } from '@/lib/session/store';
 
-/** Five days a page (05-UI-SPEC 3.5); the server's default too. */
+/**
+ * Five days a page (05-UI-SPEC 3.5); the server's default too. Since 2026-11-27 the server sends
+ * the day in play at most, and `next_before` is always null. Paging stays for an older server.
+ */
 const PAGE_DAYS = 5;
 
 type Held = { ownerId: string | null; board: Board | null };

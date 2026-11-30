@@ -520,7 +520,9 @@ func goneOnEverySurface(t *testing.T, admin bool) {
 	cUnderB := w.reply(c, aPost, "Agreed", bTop)["id"].(string)
 	bReply := w.reply(b, aPost, "Thanks for posting", aTop)["id"].(string)
 	// The second evening B and C post and A has not: A's Board is locked on
-	// it, and still lists the first evening's cards.
+	// it, with no cards. The Board lists only the day in play, so B's card
+	// and the comment count on A's card are read on the first evening
+	// (openBoard).
 	w.postAt(b, day2, 20, 31)
 	w.postAt(c, day2, 20, 32)
 	w.at(day2, 21, 0)
@@ -531,16 +533,29 @@ func goneOnEverySurface(t *testing.T, admin bool) {
 	missPost := integrationDo(t, w.engine, http.MethodGet, "/v1/posts/"+uuid.NewString(), a.token, nil)
 	missFollow := integrationDo(t, w.engine, http.MethodPost, "/v1/follows", c.token, map[string]any{"user_id": uuid.NewString()})
 
-	lockedBoard := func() (cards []string, posted float64, names []string) {
+	lockedBoard := func() (posted float64, names []string) {
 		t.Helper()
 		got := w.board(a, "")
-		if got["state"] != "locked" {
-			t.Fatalf("A's Board on the second evening: %v, want locked", got)
+		if got["state"] != "locked" || len(got["days"].([]any)) != 0 {
+			t.Fatalf("A's Board on the second evening: %v, want locked with no days", got)
 		}
 		for _, n := range dig(t, got, "locked", "names").([]any) {
 			names = append(names, n.(string))
 		}
-		return cardIDs(t, got), dig(t, got, "locked", "posted_count").(float64), names
+		return dig(t, got, "locked", "posted_count").(float64), names
+	}
+	// openBoard reads A's Board on the first evening, the day A posted: its
+	// cards and the comment count on A's card. The clock goes back to the
+	// second evening after.
+	openBoard := func() (cards []string, count float64) {
+		t.Helper()
+		w.at(day1, 21, 0)
+		defer w.at(day2, 21, 0)
+		got := w.board(a, "")
+		if got["state"] != "unlocked" {
+			t.Fatalf("A's Board on the first evening: %v, want unlocked", got)
+		}
+		return cardIDs(t, got), w.boardCount(a, aPost)
 	}
 	postPage := func() (comments []string, count float64, reacted []string) {
 		t.Helper()
@@ -615,16 +630,16 @@ func goneOnEverySurface(t *testing.T, admin bool) {
 		t.Fatalf("before: B's page as A: %v", got)
 	}
 	w.ok(a, http.MethodGet, "/v1/posts/"+bPost, nil)
-	if cards, posted, names := lockedBoard(); !has(cards, bPost) || posted != 2 || !sameList(names, []string{"Bob", "Cara"}) {
-		t.Fatalf("before: A's Board: cards %v (want B's %s among them), locked posted_count %v (want 2), names %v (want [Bob Cara])", cards, bPost, posted, names)
+	if posted, names := lockedBoard(); posted != 2 || !sameList(names, []string{"Bob", "Cara"}) {
+		t.Fatalf("before: A's Board: locked posted_count %v (want 2), names %v (want [Bob Cara])", posted, names)
+	}
+	if cards, count := openBoard(); !has(cards, bPost) || count != 5 {
+		t.Fatalf("before: A's Board on the first evening: cards %v (want B's %s among them), comment count on A's card %v (want 5)", cards, bPost, count)
 	}
 	if comments, count, reacted := postPage(); !sameList(comments, []string{aTop, bReply, cTop, bTop, cUnderB}) || count != 5 ||
 		!sameList(reacted, sortedCopy(b.id, c.id)) {
 		t.Fatalf("before: A's post page: comments %v (want %v), comment_count %v (want 5), reactions from %v (want B and C)",
 			comments, []string{aTop, bReply, cTop, bTop, cUnderB}, count, reacted)
-	}
-	if n := w.boardCount(a, aPost); n != 5 {
-		t.Fatalf("before: the comment count on A's Board card: %v, want 5", n)
 	}
 	if count, latestBy, likes := postsList(); count != 5 || latestBy != b.id || likes != 2 {
 		t.Fatalf("before: A's posts list: comment_count %v (want 5), newest comment by %s (want B, %s), like_count %v (want 2, B's and C's)",
@@ -677,15 +692,15 @@ func goneOnEverySurface(t *testing.T, admin bool) {
 	wantSameAsMiss(t, "after: B's page as A", integrationDo(t, w.engine, http.MethodGet, "/v1/people/"+b.id, a.token, nil), missPage)
 	wantSameAsMiss(t, "after: B's post as A", integrationDo(t, w.engine, http.MethodGet, "/v1/posts/"+bPost, a.token, nil), missPost)
 	wantSameAsMiss(t, "after: C follows B", integrationDo(t, w.engine, http.MethodPost, "/v1/follows", c.token, map[string]any{"user_id": b.id}), missFollow)
-	if cards, posted, names := lockedBoard(); has(cards, bPost) || posted != 1 || !sameList(names, []string{"Cara"}) {
-		t.Fatalf("after: A's Board: cards %v (want no %s), locked posted_count %v (want 1), names %v (want [Cara])", cards, bPost, posted, names)
+	if posted, names := lockedBoard(); posted != 1 || !sameList(names, []string{"Cara"}) {
+		t.Fatalf("after: A's Board: locked posted_count %v (want 1), names %v (want [Cara])", posted, names)
+	}
+	if cards, count := openBoard(); has(cards, bPost) || count != 2 {
+		t.Fatalf("after: A's Board on the first evening: cards %v (want no %s), comment count on A's card %v (want 2)", cards, bPost, count)
 	}
 	if comments, count, reacted := postPage(); !sameList(comments, []string{aTop, cTop}) || count != 2 || !sameList(reacted, []string{c.id}) {
 		t.Fatalf("after: A's post page: comments %v (want %v: B's two and C's reply under B's are gone), comment_count %v (want 2), reactions from %v (want C only)",
 			comments, []string{aTop, cTop}, count, reacted)
-	}
-	if n := w.boardCount(a, aPost); n != 2 {
-		t.Fatalf("after: the comment count on A's Board card: %v, want 2", n)
 	}
 	if count, latestBy, likes := postsList(); count != 2 || latestBy != c.id || likes != 1 {
 		t.Fatalf("after: A's posts list: comment_count %v (want 2), newest comment by %s (want C, %s), like_count %v (want 1, C's)",

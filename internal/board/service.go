@@ -15,29 +15,34 @@ import (
 // Repository is the board's storage. The list reads apply the same rule as
 // social.CanView in SQL: the viewer's own entries, and the entries of people
 // the viewer follows (accepted) with no block either way and not archived,
-// on dates the viewer posted, that the viewer did not report and that are
-// not hidden while under review. A removed entry is on no list, its owner's
-// included. Archived entries are left off every list, the owner's own
-// included (the owner reads them on the post page). Comments follow the same
-// moderation rules, with the writer as their owner.
+// on dates before the cut-off the caller passes (openBefore: the earlier of
+// the viewer's and the owner's day in play) or dates the viewer posted, that
+// the viewer did not report and that are not hidden while under review. The
+// Board's cards keep the strict form: only dates the viewer posted. A
+// removed entry is on no list, its owner's included. Archived entries are
+// left off every list, the owner's own included (the owner reads them on the
+// post page). Comments follow the same moderation rules, with the writer as
+// their owner.
 type Repository interface {
 	// EntryFor reads any entry (any owner) with what moderation says about it
 	// for viewer: Removed, UnderReview and Reported, read in the same
 	// statement. ErrNotFound when missing.
 	EntryFor(ctx context.Context, viewer, id uuid.UUID) (EntryRow, error)
-	// PostedDates are the viewer's posted dates, newest first, at most
-	// upTo, strictly before `before` when set, at most limit.
-	PostedDates(ctx context.Context, viewer uuid.UUID, upTo string, before *string, limit int) ([]string, error)
-	// Cards are the visible entries on those dates, newest first.
+	// Cards are the visible entries on those dates, newest first, each on a
+	// date the viewer posted (the strict rule, with no day in play). The
+	// Board asks for one date, the day in play, once the viewer posted it.
 	Cards(ctx context.Context, viewer uuid.UUID, dates []string) ([]EntryRow, error)
 	// PersonEntries are owner's entries the viewer may see (the same rule,
-	// on the viewer's posted days), newest first, strictly before the date
-	// `before` when set, at most limit.
-	PersonEntries(ctx context.Context, viewer, owner uuid.UUID, before *string, limit int) ([]EntryRow, error)
-	// PostCount is how many posts owner has, archived ones left out, and the
+	// with the cut-off dayInPlay, YYYY-MM-DD, nil for none: openBefore),
+	// newest first, strictly before the date `before` when set, at most
+	// limit.
+	PersonEntries(ctx context.Context, viewer, owner uuid.UUID, dayInPlay, before *string, limit int) ([]EntryRow, error)
+	// PostCount is how many posts owner has, archived ones left out, the
 	// ones moderation keeps from viewer (removed, under review, reported by
-	// them), so it counts what the grid can show.
-	PostCount(ctx context.Context, viewer, owner uuid.UUID) (int, error)
+	// them) left out, and only on dates open to viewer (before the cut-off
+	// dayInPlay, or posted by them). With the same cut-off as PersonEntries,
+	// for a follower that is exactly what the grid can show.
+	PostCount(ctx context.Context, viewer, owner uuid.UUID, dayInPlay *string) (int, error)
 	// CommentCounts and MyReactions are the viewer's view of entryIDs.
 	// CommentCounts counts what the post page lists: comments by someone
 	// with a block with the viewer, and those moderation keeps from the
@@ -100,10 +105,13 @@ type Repository interface {
 	ReportComment(ctx context.Context, reporter, commentID, author uuid.UUID, body, reason string, at, ownerAt time.Time) (hid bool, err error)
 }
 
-// Facts is the spin slice's view of the viewer (spin.Service).
+// Facts is the spin slice's view of the viewer and of a post's owner
+// (spin.Service). ZoneOf is read for an owner only, for their day in play
+// (openBefore).
 type Facts interface {
 	BoardFacts(ctx context.Context, userID string) (spin.BoardFacts, error)
 	ViewerClock(ctx context.Context, userID string) (time.Time, *time.Location, error)
+	ZoneOf(ctx context.Context, userID string) (*time.Location, string, error)
 }
 
 // Service is the board use cases.
@@ -146,6 +154,91 @@ func NewService(repo Repository, soc *social.Service, facts Facts, clk clock.Clo
 	return &Service{repo: repo, social: soc, facts: facts, clk: clk, photoURL: photoURL}
 }
 
+// viewerClock is the viewer's now and stored zone (spin.ViewerClock), with
+// a nil zone and no error while the viewer has no readable zone yet. It
+// reads no lock.
+func (s *Service) viewerClock(ctx context.Context, viewer uuid.UUID) (time.Time, *time.Location, error) {
+	now, zone, err := s.facts.ViewerClock(ctx, viewer.String())
+	if errors.Is(err, spin.ErrZoneMissing) {
+		return now, nil, nil
+	}
+	if err != nil {
+		return time.Time{}, nil, err
+	}
+	return now, zone, nil
+}
+
+// openBefore is the cut-off for owner's posts as the viewer sees them, as
+// YYYY-MM-DD: a followed person's post dated before it is open without the
+// viewer's own post that day (developer, 2026-11-28). It is the earlier of
+// the viewer's day in play and the owner's, both at the viewer's now, each
+// in their own stored zone (openBeforeAt). nil when the viewer (viewerZone
+// nil) or the owner has no readable zone: then only the days the viewer
+// posted are open. It reads the owner's zone, and no lock.
+func (s *Service) openBefore(ctx context.Context, owner uuid.UUID, now time.Time, viewerZone *time.Location) (*string, error) {
+	if viewerZone == nil {
+		return nil, nil
+	}
+	ownerZone, _, err := s.facts.ZoneOf(ctx, owner.String())
+	if errors.Is(err, spin.ErrZoneMissing) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return openBeforeAt(now, viewerZone, ownerZone), nil
+}
+
+// personOpenBefore is openBefore for owner's person page, with the viewer's
+// clock read here.
+func (s *Service) personOpenBefore(ctx context.Context, viewer, owner uuid.UUID) (*string, error) {
+	now, zone, err := s.viewerClock(ctx, viewer)
+	if err != nil {
+		return nil, err
+	}
+	return s.openBefore(ctx, owner, now, zone)
+}
+
+// openBeforeAt is the earlier of spin.DayInPlay(now, viewerZone) and
+// spin.DayInPlay(now, ownerZone), the plain 8 PM rule, never the Board's
+// move to today's own date (BoardFacts). So it is never later than the
+// viewer's Board day, and the Board's day always still needs the viewer's
+// post. The owner's day is there because the viewer's alone is theirs to
+// move: POST /v1/time-zone takes any zone at once, and a zone further east
+// would put a friend's post of the day in play before it. The viewer cannot
+// move the owner's zone, so a same-zone friend's day in play waits for the
+// viewer's post whatever zone the viewer stores. A viewer east of a friend
+// waits for the friend's 8 PM too. nil when either zone is nil.
+func openBeforeAt(now time.Time, viewerZone, ownerZone *time.Location) *string {
+	if viewerZone == nil || ownerZone == nil {
+		return nil
+	}
+	d, _ := spin.DayInPlay(now, viewerZone)
+	if o, _ := spin.DayInPlay(now, ownerZone); o.Before(d) {
+		d = o
+	}
+	v := d.String()
+	return &v
+}
+
+// beforeDayInPlay says whether date (YYYY-MM-DD) is before dayInPlay, the
+// cut-off (openBefore). No cut-off, or a date that does not read, is false:
+// the strict rule.
+func beforeDayInPlay(date string, dayInPlay *string) bool {
+	if dayInPlay == nil {
+		return false
+	}
+	d, err := spin.ParseDate(date)
+	if err != nil {
+		return false
+	}
+	dip, err := spin.ParseDate(*dayInPlay)
+	if err != nil {
+		return false
+	}
+	return d.Before(dip)
+}
+
 // link builds a photo link only when the rule allows the viewer to see it.
 func (s *Service) link(f social.Facts, key string) string {
 	if !social.CanView(f) || s.photoURL == nil || key == "" {
@@ -154,7 +247,12 @@ func (s *Service) link(f social.Facts, key string) string {
 	return s.photoURL(key)
 }
 
-// Board returns one page of the Board. limit is 1 to MaxDays.
+// Board returns the Board. It shows only the day in play (spin.DayInPlay):
+// when the viewer posted it (unlocked), Days holds that one day, unless
+// `before` is set and the day in play is not strictly before it. Locked,
+// skipped and no_follows list no days, so earlier days never show; they live
+// on each person's page (PersonPosts). NextBefore is always nil. limit is 1
+// to MaxDays, checked by the caller; with at most one day it changes nothing.
 func (s *Service) Board(ctx context.Context, viewer uuid.UUID, before *string, limit int) (Board, error) {
 	bf, err := s.facts.BoardFacts(ctx, viewer.String())
 	if err != nil {
@@ -192,19 +290,21 @@ func (s *Service) Board(ctx context.Context, viewer uuid.UUID, before *string, l
 		out.Locked = &Locked{PostedCount: n, Names: first, Category: bf.CategoryName, Action: bf.Action, PostLate: bf.PostLate}
 	}
 
-	dates, err := s.repo.PostedDates(ctx, viewer, dip, before, limit+1)
-	if err != nil {
-		return Board{}, err
-	}
-	if len(dates) > limit {
-		dates = dates[:limit]
-		last := dates[len(dates)-1]
-		out.NextBefore = &last
-	}
-	if len(dates) == 0 {
+	// Only the day in play is ever listed, and only once the viewer posted
+	// it. Under a lock or a skip no day is listed, earlier ones included.
+	if out.State != StateUnlocked {
 		return out, nil
 	}
-	rows, err := s.repo.Cards(ctx, viewer, dates)
+	if before != nil {
+		b, err := spin.ParseDate(*before)
+		if err != nil {
+			return Board{}, &FieldProblem{Field: "before", Reason: "invalid"}
+		}
+		if !bf.DayInPlay.Before(b) {
+			return out, nil
+		}
+	}
+	rows, err := s.repo.Cards(ctx, viewer, []string{dip})
 	if err != nil {
 		return Board{}, err
 	}
@@ -212,20 +312,10 @@ func (s *Service) Board(ctx context.Context, viewer uuid.UUID, before *string, l
 	if err != nil {
 		return Board{}, err
 	}
-	byDate := map[string][]Card{}
-	for _, c := range cards {
-		byDate[c.LocalDate] = append(byDate[c.LocalDate], c)
-	}
-	for _, d := range dates {
-		list := byDate[d]
-		if len(list) == 0 {
-			continue
-		}
-		date, err := spin.ParseDate(d)
-		if err != nil {
-			return Board{}, err
-		}
-		out.Days = append(out.Days, Day{LocalDate: d, Label: DayLabel(date, bf.DayInPlay), Cards: list})
+	// A day with no card left (the viewer's own post deleted or archived,
+	// nobody else posted) is not listed: never an empty day.
+	if len(cards) > 0 {
+		out.Days = append(out.Days, Day{LocalDate: dip, Label: LabelToday, Cards: cards})
 	}
 	return out, nil
 }
@@ -247,8 +337,9 @@ func (s *Service) cardsOf(ctx context.Context, viewer uuid.UUID, rows []EntryRow
 	out := make([]Card, 0, len(rows))
 	for _, r := range rows {
 		// Every listed row passed the rule in SQL: the viewer's own, or a
-		// followed person's on a date the viewer posted, with no block, and
-		// nothing moderation keeps from the viewer.
+		// followed person's on a date the viewer posted (Cards keeps the
+		// strict rule), with no block, and nothing moderation keeps from the
+		// viewer.
 		f := social.Facts{IsOwner: r.Owner.ID == viewer, Follows: true, ViewerPostedDay: true}
 		out = append(out, s.cardOf(r, f, viewer, counts[r.ID], mine, zone))
 	}
@@ -286,8 +377,21 @@ func (s *Service) cardOf(r EntryRow, f social.Facts, viewer uuid.UUID, comments 
 // visible reads an entry and the facts for the viewer; a missing entry and
 // one the viewer may not see are both ErrNotFound. It gates the post page,
 // reactions, comments, replies and both reports, so a removed post, one under
-// review and one the viewer reported are all a miss there too.
+// review and one the viewer reported are all a miss there too. A friend's
+// post dated before the cut-off (openBefore: the earlier of the viewer's day
+// in play and the friend's) passes without the viewer's own post that day,
+// so it opens, takes a like and a comment and can be reported.
 func (s *Service) visible(ctx context.Context, viewer, entryID uuid.UUID) (EntryRow, social.Facts, error) {
+	now, zone, err := s.viewerClock(ctx, viewer)
+	if err != nil {
+		return EntryRow{}, social.Facts{}, err
+	}
+	return s.visibleAt(ctx, viewer, entryID, now, zone)
+}
+
+// visibleAt is visible with the viewer's now and zone already read (zone
+// nil for none).
+func (s *Service) visibleAt(ctx context.Context, viewer, entryID uuid.UUID, now time.Time, zone *time.Location) (EntryRow, social.Facts, error) {
 	row, err := s.repo.EntryFor(ctx, viewer, entryID)
 	if err != nil {
 		return EntryRow{}, social.Facts{}, err
@@ -299,6 +403,20 @@ func (s *Service) visible(ctx context.Context, viewer, entryID uuid.UUID) (Entry
 	// Moderation's facts come with the entry row, like Archived: ViewFacts
 	// reads nothing for the owner, who still must not see a removed post.
 	f.Removed, f.UnderReview, f.Reported = row.Removed, row.UnderReview, row.Reported
+	// The cut-off comes from the viewer's clock and the two stored zones,
+	// read here, never from the database's clock. The owner's zone is the
+	// one the grid and the Posts figure use too (personOpenBefore), so a
+	// tile always opens its post page. It is read only when it decides the
+	// answer: a follower who did not post that day. It is set on the facts
+	// the caller keeps, so the photo links, CanReact and CanComment follow
+	// it too.
+	if !f.IsOwner && f.Follows && !f.ViewerPostedDay {
+		dip, err := s.openBefore(ctx, row.Owner.ID, now, zone)
+		if err != nil {
+			return EntryRow{}, social.Facts{}, err
+		}
+		f.BeforeDayInPlay = beforeDayInPlay(row.LocalDate, dip)
+	}
 	if !social.CanView(f) {
 		return EntryRow{}, social.Facts{}, ErrNotFound
 	}
@@ -311,7 +429,7 @@ func (s *Service) Post(ctx context.Context, viewer, entryID uuid.UUID) (Post, er
 	if err != nil {
 		return Post{}, err
 	}
-	row, f, err := s.visible(ctx, viewer, entryID)
+	row, f, err := s.visibleAt(ctx, viewer, entryID, now, zone)
 	if err != nil {
 		return Post{}, err
 	}

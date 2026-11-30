@@ -125,7 +125,9 @@ export type Board = {
   state: BoardState;
   day_label: DayLabel;
   locked: BoardLocked | null;
+  /** Since 2026-11-27: the day in play only, and only once you posted it. Empty otherwise. */
   days: BoardDay[];
+  /** Always null since 2026-11-27. Read still, for an older server that pages. */
   next_before: string | null;
 };
 

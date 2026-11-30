@@ -21,7 +21,11 @@ func gridIDs(t *testing.T, page map[string]any) []string {
 	return ids
 }
 
-func TestPersonIntegration_HeadForAnyoneGridForAFollowerOnSharedDays(t *testing.T) {
+// The head for anyone, the grid for an accepted follower. Since 2026-11-28
+// the grid holds every older post, also on a day the follower skipped
+// (developer: "Their profiles should be visible all the times"), and the
+// Posts figure is its length.
+func TestPersonIntegration_HeadForAnyoneGridForAFollower(t *testing.T) {
 	w := newFeedWorld(t)
 	a := w.person("pp_alice", "Alice Ames")
 	b := w.person("pp_bob", "Bob Brown")
@@ -54,14 +58,16 @@ func TestPersonIntegration_HeadForAnyoneGridForAFollowerOnSharedDays(t *testing.
 	}
 	w.ok(a, http.MethodPost, "/v1/follows/"+b.id+"/unfollow", map[string]any{})
 
-	// An accepted follower sees only the days they posted too, newest first.
+	// An accepted follower sees every post, newest first: Oct 6 and 7 are
+	// before the day in play (Oct 8, after 8 PM), Oct 7 a day A skipped, and
+	// A posted Oct 8.
 	w.followAccepted(a, b)
 	page = w.ok(a, http.MethodGet, "/v1/people/"+b.id, nil)
-	if ids := gridIDs(t, page); len(ids) != 2 || ids[0] != b3 || ids[1] != b1 {
-		t.Fatalf("grid: %v (b2 %s is a day a skipped)", ids, b2)
+	if ids := gridIDs(t, page); len(ids) != 3 || ids[0] != b3 || ids[1] != b2 || ids[2] != b1 {
+		t.Fatalf("grid: %v, want %s %s %s (b2 is a day A skipped, before the day in play)", ids, b3, b2, b1)
 	}
-	if dig(t, page, "stats", "followers") != float64(1) {
-		t.Fatalf("followers: %v", page)
+	if dig(t, page, "stats", "followers") != float64(1) || dig(t, page, "stats", "posts") != float64(3) {
+		t.Fatalf("figures: %v", page)
 	}
 	first := page["posts"].([]any)[0].(map[string]any)
 	if first["photo_url"] == "" || first["photo_count"] != float64(1) || first["title"] == "" {
@@ -75,8 +81,13 @@ func TestPersonIntegration_HeadForAnyoneGridForAFollowerOnSharedDays(t *testing.
 		t.Fatalf("page 1: %v", page)
 	}
 	page = w.ok(a, http.MethodGet, "/v1/people/"+b.id+"?limit=1&cursor="+url.QueryEscape(cursor), nil)
-	if ids := gridIDs(t, page); len(ids) != 1 || ids[0] != b1 || page["next_cursor"] != nil {
+	cursor, _ = page["next_cursor"].(string)
+	if ids := gridIDs(t, page); len(ids) != 1 || ids[0] != b2 || cursor == "" {
 		t.Fatalf("page 2: %v", page)
+	}
+	page = w.ok(a, http.MethodGet, "/v1/people/"+b.id+"?limit=1&cursor="+url.QueryEscape(cursor), nil)
+	if ids := gridIDs(t, page); len(ids) != 1 || ids[0] != b1 || page["next_cursor"] != nil {
+		t.Fatalf("page 3: %v", page)
 	}
 	w.call(a, http.MethodGet, "/v1/people/"+b.id+"?limit=0", nil, http.StatusBadRequest)
 	// A made-up cursor, an empty one and an entry id (the old cursor) are refused.
@@ -86,10 +97,11 @@ func TestPersonIntegration_HeadForAnyoneGridForAFollowerOnSharedDays(t *testing.
 		}
 	}
 
-	// An archived post leaves the grid.
+	// An archived post leaves the grid and the figure.
 	w.ok(b, http.MethodPost, "/v1/entries/"+b3+"/archive", map[string]any{})
-	if ids := gridIDs(t, w.ok(a, http.MethodGet, "/v1/people/"+b.id, nil)); len(ids) != 1 || ids[0] != b1 {
-		t.Fatalf("archived: %v", ids)
+	page = w.ok(a, http.MethodGet, "/v1/people/"+b.id, nil)
+	if ids := gridIDs(t, page); len(ids) != 2 || ids[0] != b2 || ids[1] != b1 || dig(t, page, "stats", "posts") != float64(2) {
+		t.Fatalf("archived: %v", page)
 	}
 
 	// Yourself, an unknown id and a block by them are all 404; the one who

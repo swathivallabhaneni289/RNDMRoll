@@ -21,6 +21,7 @@ import (
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/clock"
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/push"
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/social"
+	"github.com/swathivallabhaneni289/RNDMRoll/internal/spin"
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/store/postgres"
 )
 
@@ -54,6 +55,9 @@ func newPushWorld(t *testing.T) *pushWorld {
 		wire: func(socialSvc *social.Service, boardSvc *board.Service, deps *Deps) {
 			repo := postgres.NewPushRepo(pool)
 			pw.notifier = push.NewNotifier(repo, socialSvc, pw.rec, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			// As cmd/api does: a reply's push follows its target's day in
+			// play, on the same clock as the server's spin service.
+			pw.notifier.SetClock(spin.NewService(postgres.NewSpinRepo(pool), clk, spin.NewSystemRand()))
 			boardSvc.SetCommentNotifier(pw.notifier)
 			socialSvc.SetFollowNotifier(pw.notifier)
 			deps.PushTokens = NewPushTokenHandler(repo)
@@ -235,6 +239,32 @@ func TestPushIntegration_FiveEventsSettingsBlocksAndSelf(t *testing.T) {
 	w.ok(alice, http.MethodPost, "/v1/me/blocks", map[string]any{"user_id": bob.id})
 	w.reply(cara, entry, "Still here", bobsComment)
 	w.expect("block")
+}
+
+// A comment and a reply on an older post (developer, 2026-11-28): the post
+// is open to followers who never posted that day, so their comments and the
+// replies to them are pushed as the bell lists them. The reply's push reads
+// its target's day in play from their own clock and zone
+// (push.Notifier.SetClock), as cmd/api wires it.
+func TestPushIntegration_ARepliesOnAnOlderPostReachItsTarget(t *testing.T) {
+	w := newPushWorld(t)
+	alice := w.member("po_alice", "Alice Ames")
+	bob := w.member("po_bob", "Bob Brown")
+	cara := w.member("po_cara", "Cara Cole")
+	w.followAccepted(bob, alice)
+	w.followAccepted(cara, alice)
+	w.take()
+	w.post(bob, "2026-10-05")
+	older := w.post(alice, "2026-10-06")
+	w.expect("posts")
+
+	// Oct 8 after 8 PM: Oct 6 is before everyone's day in play, and neither
+	// Bob nor Cara posted it.
+	w.at("2026-10-08", 21, 0)
+	bobsComment := w.reply(bob, older, "Still good", "")["id"].(string)
+	w.expect("a comment on the older post", `po_alice: Bob commented: "Still good"`)
+	w.reply(cara, older, "Agreed", bobsComment)
+	w.expect("a reply on the older post", `po_bob: Cara replied to your comment: "Agreed"`, `po_alice: Cara commented: "Agreed"`)
 }
 
 // A like is pushed to the post's owner once per person and post: only the

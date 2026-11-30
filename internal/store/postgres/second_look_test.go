@@ -317,7 +317,7 @@ func TestNotificationsRepo_DecisionsKeepWhatCanStillBeAskedAbout(t *testing.T) {
 	}
 	read := func(limit int) []string {
 		t.Helper()
-		decisions, err := postgres.NewNotificationsRepo(pool).Decisions(ctx, a.ID, time.Now().Add(-time.Hour), limit)
+		decisions, err := postgres.NewNotificationsRepo(pool).Decisions(ctx, a.ID, time.Now().Format("2006-01-02"), time.Now().Add(-time.Hour), limit)
 		if err != nil {
 			t.Fatal(err)
 		}

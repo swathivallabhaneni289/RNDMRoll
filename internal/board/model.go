@@ -1,6 +1,6 @@
-// Package board is the Board (posts of the people you follow, opened day by
-// day by your own posts), the post page, reactions and comments. Every read
-// of another person's entry goes through social.CanView.
+// Package board is the Board (the day in play's posts of the people you
+// follow, opened by your own post for that day), the post page, reactions and
+// comments. Every read of another person's entry goes through social.CanView.
 package board
 
 import (
@@ -43,12 +43,12 @@ const (
 	DayLabelToday     = "today"
 	DayLabelLastNight = "last_night"
 
-	LabelToday     = "today"
-	LabelYesterday = "yesterday"
-	LabelEarlier   = "earlier"
+	LabelToday = "today"
 )
 
-// Limits.
+// Limits. DefaultDays and MaxDays are the Board's limit query (1 to
+// MaxDays, DefaultDays when left out). The Board lists at most one day now,
+// so the limit changes nothing, but the query is still checked.
 const (
 	MaxCommentRunes = 140
 	DefaultDays     = 5
@@ -195,18 +195,21 @@ type Locked struct {
 	PostLate    bool
 }
 
-// Day is one day of cards.
+// Day is one day of cards. On the Board it is always the day in play.
 type Day struct {
 	LocalDate string
 	Label     string
 	Cards     []Card
 }
 
-// Board is one page of the Board.
+// Board is the Board. Days holds the day in play only, and only when State
+// is StateUnlocked; it is empty in every other state.
 type Board struct {
-	State      string
-	DayLabel   string
-	Locked     *Locked
-	Days       []Day
+	State    string
+	DayLabel string
+	Locked   *Locked
+	Days     []Day
+	// NextBefore is always nil: there is no earlier page. It stays so the
+	// answer keeps its next_before field (null).
 	NextBefore *string
 }

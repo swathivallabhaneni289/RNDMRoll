@@ -16,6 +16,7 @@ package push
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/notifications"
 	"github.com/swathivallabhaneni289/RNDMRoll/internal/social"
+	"github.com/swathivallabhaneni289/RNDMRoll/internal/spin"
 )
 
 // Title is the title of every push.
@@ -122,8 +124,14 @@ type Repository interface {
 	// CommentTargets are the people comment commentID notifies (the post's
 	// owner for a comment, the top-level comment's writer for a reply, and
 	// the owner for a reply too), with the bell's block and visibility rules
-	// and never the writer.
-	CommentTargets(ctx context.Context, commentID uuid.UUID) ([]Target, error)
+	// and never the writer. replyDayInPlay is the day in play (YYYY-MM-DD)
+	// of the top-level comment's writer (ReplyTo), nil for none: the reply
+	// reaches them on a post dated before it, or on a date they posted, as
+	// their bell lists it.
+	CommentTargets(ctx context.Context, commentID uuid.UUID, replyDayInPlay *string) ([]Target, error)
+	// ReplyTo is the writer of the top-level comment that reply commentID
+	// answers. Not ok when commentID is not a reply, or is gone.
+	ReplyTo(ctx context.Context, commentID uuid.UUID) (to uuid.UUID, ok bool, err error)
 	// RequestPair reads a follow row's follower and followee by its id.
 	RequestPair(ctx context.Context, requestID uuid.UUID) (follower, followee uuid.UUID, ok bool, err error)
 	// LikeTarget is the owner of entryID when likerID's like on it is there
@@ -133,6 +141,12 @@ type Repository interface {
 	// owner, either account is disabled, being deleted or an admin's, the
 	// like is the owner's own, or an admin removed the post.
 	LikeTarget(ctx context.Context, entryID, likerID uuid.UUID) (owner uuid.UUID, ok bool, err error)
+}
+
+// Clock is a person's now and stored zone (spin.Service), for the day in
+// play of the person a reply goes to (SetClock).
+type Clock interface {
+	ViewerClock(ctx context.Context, userID string) (time.Time, *time.Location, error)
 }
 
 // People reads names and notification settings (social.Service).
@@ -171,6 +185,9 @@ type Notifier struct {
 	sender Sender
 	log    *slog.Logger
 	wg     sync.WaitGroup
+	// clock is the people's clock and zones (SetClock); nil keeps a reply
+	// to the days its target posted.
+	clock Clock
 
 	// now is the wall clock (time.Now; a test moves it).
 	now func() time.Time
@@ -191,6 +208,13 @@ func NewNotifier(repo Repository, people People, sender Sender, log *slog.Logger
 	}
 	return &Notifier{repo: repo, people: people, sender: sender, log: log,
 		now: time.Now, liked: map[likeKey]time.Time{}}
+}
+
+// SetClock sets the clock and zones a reply's target's day in play is read
+// by (spin.Service, the clock the post page uses). Without one, a reply is
+// pushed only on a date its target posted, a stricter rule than their bell.
+func (n *Notifier) SetClock(c Clock) {
+	n.clock = c
 }
 
 // Wait waits for every event started so far (tests and shutdown).
@@ -247,7 +271,7 @@ func CommentBody(kind, name, body string) string {
 // CommentAdded pushes a new comment or reply to the people it notifies.
 func (n *Notifier) CommentAdded(commentID uuid.UUID) {
 	n.run("comment", func(ctx context.Context) error {
-		targets, err := n.repo.CommentTargets(ctx, commentID)
+		targets, err := n.repo.CommentTargets(ctx, commentID, n.replyDayInPlay(ctx, commentID))
 		if err != nil || len(targets) == 0 {
 			return err
 		}
@@ -286,6 +310,41 @@ func (n *Notifier) CommentAdded(commentID uuid.UUID) {
 		}
 		return nil
 	})
+}
+
+// replyDayInPlay is the day in play (spin.DayInPlay, YYYY-MM-DD) of the
+// person reply commentID goes to, the writer of the comment it answers, on
+// their own clock and zone. A reply on a friend's post dated before it
+// reaches them without their post that day, as their bell lists it
+// (developer, 2026-11-28). The post page also caps it by the friend's own
+// day in play (board.openBefore); the push needs no cap, since a reply only
+// reaches someone who commented on the post, which the gated post page let
+// them see first. It is nil, so only the days
+// they posted count, when commentID is not a reply, no clock is set, they
+// have no readable zone yet, or a read fails: a failure is logged and the
+// post's owner still gets their push.
+func (n *Notifier) replyDayInPlay(ctx context.Context, commentID uuid.UUID) *string {
+	if n.clock == nil {
+		return nil
+	}
+	to, ok, err := n.repo.ReplyTo(ctx, commentID)
+	if err != nil {
+		n.log.Warn("push: the reply's target not read, its day in play left out", "error", err)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	now, zone, err := n.clock.ViewerClock(ctx, to.String())
+	if err != nil {
+		if !errors.Is(err, spin.ErrZoneMissing) {
+			n.log.Warn("push: the reply's target's clock not read, its day in play left out", "error", err)
+		}
+		return nil
+	}
+	day, _ := spin.DayInPlay(now, zone)
+	v := day.String()
+	return &v
 }
 
 // LikeBody is the push text for a like, the bell's like line: "Maya liked

@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-
-	"github.com/swathivallabhaneni289/RNDMRoll/internal/spin"
 )
 
 // TestThread puts each top-level comment before its replies, keeps the given
@@ -77,26 +75,7 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-func TestDayLabelAndFirstName(t *testing.T) {
-	d := func(s string) spin.Date {
-		v, err := spin.ParseDate(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	cases := [][3]string{
-		{"2026-10-08", "2026-10-08", LabelToday},
-		{"2026-10-07", "2026-10-08", LabelYesterday},
-		{"2026-09-30", "2026-10-01", LabelYesterday},
-		{"2026-12-31", "2027-01-01", LabelYesterday},
-		{"2026-10-06", "2026-10-08", LabelEarlier},
-	}
-	for _, c := range cases {
-		if got := DayLabel(d(c[0]), d(c[1])); got != c[2] {
-			t.Errorf("%s vs %s: %s, want %s", c[0], c[1], got, c[2])
-		}
-	}
+func TestFirstName(t *testing.T) {
 	if FirstName("Bob Brown") != "Bob" || FirstName("  Ann") != "Ann" || FirstName("") != "" ||
 		len([]rune(FirstName(strings.Repeat("x", 30)))) != 20 {
 		t.Error("FirstName")

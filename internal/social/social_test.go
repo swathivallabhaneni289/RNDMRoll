@@ -3,7 +3,7 @@ package social
 import "testing"
 
 func TestCanViewMatrix(t *testing.T) {
-	for i := 0; i < 256; i++ {
+	for i := 0; i < 512; i++ {
 		f := Facts{
 			IsOwner:         i&1 != 0,
 			Follows:         i&2 != 0,
@@ -13,9 +13,10 @@ func TestCanViewMatrix(t *testing.T) {
 			Removed:         i&32 != 0,
 			UnderReview:     i&64 != 0,
 			Reported:        i&128 != 0,
+			BeforeDayInPlay: i&256 != 0,
 		}
 		want := !f.Removed && (f.IsOwner ||
-			(f.Follows && !f.Blocked && !f.Archived && f.ViewerPostedDay && !f.Reported && !f.UnderReview))
+			(f.Follows && !f.Blocked && !f.Archived && (f.BeforeDayInPlay || f.ViewerPostedDay) && !f.Reported && !f.UnderReview))
 		if got := CanView(f); got != want {
 			t.Errorf("%+v: CanView %v, want %v", f, got, want)
 		}
@@ -42,6 +43,15 @@ func TestCanViewMatrix(t *testing.T) {
 		{"archived", Facts{Follows: true, ViewerPostedDay: true, Archived: true}, false},
 		{"blocked", Facts{Follows: true, ViewerPostedDay: true, Blocked: true}, false},
 		{"stranger who posted", Facts{ViewerPostedDay: true}, false},
+		// An older day (before the viewer's day in play) is open without the
+		// viewer's post (developer, 2026-11-28); everything else still holds.
+		{"follower on an older day", Facts{Follows: true, BeforeDayInPlay: true}, true},
+		{"stranger on an older day", Facts{BeforeDayInPlay: true}, false},
+		{"older day, archived", Facts{Follows: true, BeforeDayInPlay: true, Archived: true}, false},
+		{"older day, blocked", Facts{Follows: true, BeforeDayInPlay: true, Blocked: true}, false},
+		{"older day, removed", Facts{Follows: true, BeforeDayInPlay: true, Removed: true}, false},
+		{"older day, under review", Facts{Follows: true, BeforeDayInPlay: true, UnderReview: true}, false},
+		{"older day, reported", Facts{Follows: true, BeforeDayInPlay: true, Reported: true}, false},
 		// Moderation (migration 0020): a removed entry is gone even for its
 		// owner, who still sees one hidden while under review; a report hides
 		// it from its reporter.

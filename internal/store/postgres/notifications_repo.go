@@ -53,8 +53,8 @@ func (r *NotificationsRepo) Comments(ctx context.Context, owner uuid.UUID, since
 // owner, unless the viewer is that owner: shownComment, as on the post
 // page; and nothing moderation keeps from them, on the reply or on their own
 // comment), on a post the viewer can still see (social.CanView,
-// postVisibleTo).
-func (r *NotificationsRepo) Replies(ctx context.Context, viewer uuid.UUID, since time.Time, limit int) ([]notifications.Raw, error) {
+// postVisibleTo, with the viewer's day in play dayInPlay, YYYY-MM-DD).
+func (r *NotificationsRepo) Replies(ctx context.Context, viewer uuid.UUID, dayInPlay string, since time.Time, limit int) ([]notifications.Raw, error) {
 	return r.commentRows(ctx, notifications.KindReply, `
 		select c.id, c.entry_id, c.user_id, c.body, c.created_at, s.category_name,
 		  (select ep.storage_key from entry_photos ep where ep.entry_id = e.id order by ep.position limit 1)
@@ -65,9 +65,9 @@ func (r *NotificationsRepo) Replies(ctx context.Context, viewer uuid.UUID, since
 		where p.user_id = $1 and c.user_id <> $1 and c.created_at > $2
 		  and not `+blockedEither("$1::uuid", "c.user_id")+` and `+shownComment("c", "e")+`
 		  and `+commentShownTo("$1::uuid", "c")+` and `+commentShownTo("$1::uuid", "p")+`
-		  and `+postVisibleTo("$1::uuid", "e")+`
+		  and `+postVisibleTo("$1::uuid", "e", "$4::date")+`
 		order by c.created_at desc, c.id desc
-		limit $3`, viewer, since, limit)
+		limit $3`, viewer, since, limit, dayInPlay)
 }
 
 // commentRows reads (comment id, entry, writer, body, instant, category,
@@ -242,7 +242,8 @@ func (r *NotificationsRepo) Bonuses(ctx context.Context, viewer uuid.UUID, since
 // grace (a comment by its line, commentInsideRemovalGrace: past its post's
 // or its parent's 30 days); else none.
 // Each carries its post while that is in the database, whether the viewer
-// can see it now (postVisibleTo, the whole of social.CanView), and the
+// can see it now (postVisibleTo, the whole of social.CanView, with the
+// viewer's day in play $4), and the
 // post's first photo, read only for a post that is back or hidden (never
 // removed or kept removed) and that the viewer can see. A post deleted since leaves no row to join, so the
 // check says so outright rather than trust a NULL to fall through the
@@ -253,7 +254,7 @@ var decisionsSQL = `
 	    (select ep.storage_key from entry_photos ep where ep.entry_id = x.entry order by ep.position limit 1) end
 	from (
 	  select me.id, me.item, me.action, me.at, me.snapshot, me.reason, e.id as entry,
-	    (e.id is not null and ` + postVisibleTo("$1::uuid", "e") + `) as visible,
+	    (e.id is not null and ` + postVisibleTo("$1::uuid", "e", "$4::date") + `) as visible,
 	    case when me.action = 'removed' then coalesce(
 	      (select coalesce(sl.decision, 'asked') from second_looks sl where sl.removal_id = me.id),
 	      case when exists (select 1 from moderation_events mr where mr.owner_id = me.owner_id and mr.item_id = me.item_id
@@ -307,8 +308,8 @@ func scanSeen(row pgx.Row) (time.Time, bool, error) {
 
 // Decisions is DecisionsAndSeen's decision log read on its own
 // (decisionsSQL).
-func (r *NotificationsRepo) Decisions(ctx context.Context, viewer uuid.UUID, since time.Time, limit int) ([]notifications.Decision, error) {
-	rows, err := r.pool.Query(ctx, decisionsSQL, viewer, since, limit)
+func (r *NotificationsRepo) Decisions(ctx context.Context, viewer uuid.UUID, dayInPlay string, since time.Time, limit int) ([]notifications.Decision, error) {
+	rows, err := r.pool.Query(ctx, decisionsSQL, viewer, since, limit, dayInPlay)
 	if err != nil {
 		return nil, err
 	}
@@ -319,12 +320,12 @@ func (r *NotificationsRepo) Decisions(ctx context.Context, viewer uuid.UUID, sin
 // both reads whatever the switches, so they go as one batch: one round trip,
 // plus one on a connection that has not prepared them yet (both are
 // prepared together). The batch is read to the end before it returns.
-func (r *NotificationsRepo) DecisionsAndSeen(ctx context.Context, viewer uuid.UUID, since time.Time, limit int) ([]notifications.Decision, time.Time, bool, error) {
+func (r *NotificationsRepo) DecisionsAndSeen(ctx context.Context, viewer uuid.UUID, dayInPlay string, since time.Time, limit int) ([]notifications.Decision, time.Time, bool, error) {
 	var decisions []notifications.Decision
 	var seen time.Time
 	var haveSeen bool
 	b := &pgx.Batch{}
-	b.Queue(decisionsSQL, viewer, since, limit).Query(func(rows pgx.Rows) (err error) {
+	b.Queue(decisionsSQL, viewer, since, limit, dayInPlay).Query(func(rows pgx.Rows) (err error) {
 		decisions, err = scanDecisions(rows)
 		return err
 	})
