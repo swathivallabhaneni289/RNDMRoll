@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { LogBox, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { OfflineScreen } from '@/components/session/OfflineScreen';
@@ -13,6 +13,10 @@ import { useIntroSeen } from '@/lib/onboarding/intro-seen';
 // restore, and the intro flag have all settled, never sooner, so no wrong first
 // screen ever flashes before the route decision is ready.
 SplashScreen.preventAutoHideAsync();
+
+// Demos and screen recordings start Metro with EXPO_PUBLIC_HIDE_DEV_WARNINGS=1, so the development
+// build's yellow warning bar stays off the screen. Display only: nothing else changes.
+if (process.env.EXPO_PUBLIC_HIDE_DEV_WARNINGS === '1') LogBox.ignoreAllLogs(true);
 
 // In the background, once (a mark remembers it ran): the Forgot password count an earlier build
 // kept on the phone.
