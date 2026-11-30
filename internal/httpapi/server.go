@@ -33,6 +33,8 @@ type Deps struct {
 	// clock and pretend-day routes: it is non-nil only when the server was
 	// started in test mode with the tools switched on, and its routes are
 	// registered only then. Each is registered only when it is not nil.
+	// NewServer gives TestTools Users, so its clock route can find an account
+	// named by username.
 	Spin      *SpinHandler
 	Wheel     *WheelHandler
 	TestTools *SpinTestTools
@@ -220,7 +222,7 @@ func NewServer(deps Deps) *Server {
 		deps.Board.photoLink = deps.PhotoLink
 		deps.Board.Register(authed)
 	}
-	// The person page reads follows, the Board rule and the Profile numbers,
+	// The person page reads follows, the post rule and the Profile numbers,
 	// so it is mounted when all three are.
 	if deps.Follow != nil && deps.Board != nil && deps.Diary != nil {
 		person := NewPersonHandler(deps.Follow.svc, deps.Board.svc, deps.Diary.svc)
@@ -238,6 +240,9 @@ func NewServer(deps Deps) *Server {
 		deps.SecondLooks.Register(authed)
 	}
 	if deps.TestTools != nil {
+		if deps.TestTools.users == nil {
+			deps.TestTools.users = deps.Users
+		}
 		deps.TestTools.Register(authed)
 	}
 

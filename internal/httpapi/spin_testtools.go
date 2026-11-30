@@ -9,11 +9,17 @@
 // them only when a handler is passed. Each route checks again: the handler
 // must be enabled, and the caller's email must be on the list (404
 // otherwise, so the route looks absent). A real account never goes on the
-// list. Every route acts on the caller only, and the clock it moves is the
-// spin slice's: tokens, the rate limiter and refresh expiry never see it.
+// list. Every route acts on the caller, with one exception: POST /test/clock
+// may name another account by its username, so a demo setup can set the
+// clock of an account it is not logged in as. That account must exist and be
+// on the same list too, or the answer is the same 404. POST
+// /test/posted-days and POST /test/reset act on the caller only and refuse
+// a username. The clock these routes move is the spin slice's: tokens, the
+// rate limiter and refresh expiry never see it.
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -38,6 +44,13 @@ type TestClock interface {
 // maxTestDatesPerCall is the most pretend days one call may mark.
 const maxTestDatesPerCall = 7
 
+// usersByName finds an account by its username, ignoring case
+// (user.Repository has it). POST /test/clock reads the account it names
+// through it.
+type usersByName interface {
+	GetByUsernameCI(ctx context.Context, username string) (*user.User, error)
+}
+
 // SpinTestTools serves POST /test/clock, POST /test/posted-days and
 // POST /test/reset.
 type SpinTestTools struct {
@@ -45,6 +58,9 @@ type SpinTestTools struct {
 	svc     *spin.Service
 	clk     TestClock
 	allowed map[string]bool
+	// users is set by NewServer from Deps.Users. Without it, a clock call
+	// that names an account answers 404.
+	users usersByName
 }
 
 // NewSpinTestTools builds the handler. enabled mirrors config's
@@ -81,7 +97,7 @@ func (h *SpinTestTools) gate(c *gin.Context) (string, bool) {
 		RespondError(c, user.ErrTokenInvalid)
 		return "", false
 	}
-	if !h.allowed[strings.ToLower(u.Email)] {
+	if !h.listed(u.Email) {
 		RespondError(c, user.ErrNotFound)
 		return "", false
 	}
@@ -92,13 +108,42 @@ func (h *SpinTestTools) gate(c *gin.Context) (string, bool) {
 	return u.ID.String(), true
 }
 
+// listed reports whether email is on the allow-list, compared lower-cased.
+func (h *SpinTestTools) listed(email string) bool {
+	return h.allowed[strings.ToLower(email)]
+}
+
+// namedAccount finds the account a clock call names by username (ignoring
+// case) and returns its id. An unknown username and an account that is not
+// on the list get the same 404 as an absent route, so the answer never says
+// whether the account exists.
+func (h *SpinTestTools) namedAccount(c *gin.Context, username string) (string, bool) {
+	if h.users == nil || username == "" {
+		RespondError(c, user.ErrNotFound)
+		return "", false
+	}
+	u, err := h.users.GetByUsernameCI(c.Request.Context(), username)
+	if errors.Is(err, user.ErrNotFound) || (err == nil && !h.listed(u.Email)) {
+		RespondError(c, user.ErrNotFound)
+		return "", false
+	}
+	if err != nil {
+		RespondError(c, err)
+		return "", false
+	}
+	return u.ID.String(), true
+}
+
 // SetClockRequest is the POST /test/clock body: exactly one of now (an RFC
-// 3339 instant), local (a wall clock reading in the caller's zone, written
-// 2026-10-07T19:59:30) or reset (true).
+// 3339 instant), local (a wall clock reading in that account's zone, written
+// 2026-10-07T19:59:30) or reset (true). Username, when given, names the
+// account whose clock moves (a listed account, see namedAccount); without
+// it the caller's clock moves.
 type SetClockRequest struct {
-	Now   *string `json:"now"`
-	Local *string `json:"local"`
-	Reset *bool   `json:"reset"`
+	Now      *string `json:"now"`
+	Local    *string `json:"local"`
+	Reset    *bool   `json:"reset"`
+	Username *string `json:"username"`
 }
 
 func (h *SpinTestTools) setClock(c *gin.Context) {
@@ -110,6 +155,13 @@ func (h *SpinTestTools) setClock(c *gin.Context) {
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		RespondValidationError(c, err)
 		return
+	}
+	// The named account is checked before the rest of the body, so a name
+	// that is not allowed gets 404 whatever else the body holds.
+	if req.Username != nil {
+		if userID, ok = h.namedAccount(c, strings.TrimSpace(*req.Username)); !ok {
+			return
+		}
 	}
 	given := 0
 	for _, present := range []bool{req.Now != nil, req.Local != nil, req.Reset != nil} {
@@ -168,9 +220,11 @@ func (h *SpinTestTools) setClock(c *gin.Context) {
 
 // PostedDaysRequest is the POST /test/posted-days body: 1 to 7 dates
 // (YYYY-MM-DD), none after the caller's local today and none older than 60
-// days.
+// days. Username is read only to refuse it: this route acts on the caller
+// only, and a name it ignored would mark the caller's days by mistake.
 type PostedDaysRequest struct {
-	Dates []string `json:"dates"`
+	Dates    []string `json:"dates"`
+	Username *string  `json:"username"`
 }
 
 func (h *SpinTestTools) postedDays(c *gin.Context) {
@@ -181,6 +235,10 @@ func (h *SpinTestTools) postedDays(c *gin.Context) {
 	var req PostedDaysRequest
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 		RespondValidationError(c, err)
+		return
+	}
+	if req.Username != nil {
+		RespondFieldError(c, "username", reasonInvalid)
 		return
 	}
 	if len(req.Dates) == 0 {
@@ -208,9 +266,13 @@ func (h *SpinTestTools) postedDays(c *gin.Context) {
 	Respond(c, http.StatusOK, gin.H{"week": res.Week, "bonus_held": res.BonusHeld})
 }
 
-// ResetRequest is the POST /test/reset body: nothing is read from it, but an
-// oversize or malformed one is refused like on every other route.
-type ResetRequest struct{}
+// ResetRequest is the POST /test/reset body: an empty body is fine, and an
+// oversize or malformed one is refused like on every other route. Username is
+// read only to refuse it: this route clears the caller's own spins, and a
+// name it ignored would clear the caller's by mistake.
+type ResetRequest struct {
+	Username *string `json:"username"`
+}
 
 func (h *SpinTestTools) reset(c *gin.Context) {
 	userID, ok := h.gate(c)
@@ -220,6 +282,10 @@ func (h *SpinTestTools) reset(c *gin.Context) {
 	var req ResetRequest
 	if err := c.ShouldBindBodyWith(&req, binding.JSON); err != nil && !errors.Is(err, io.EOF) {
 		RespondValidationError(c, err)
+		return
+	}
+	if req.Username != nil {
+		RespondFieldError(c, "username", reasonInvalid)
 		return
 	}
 	if err := h.svc.ResetTestData(c.Request.Context(), userID); err != nil {
