@@ -12,11 +12,12 @@ import { color, space, type } from '@/lib/theme/tokens';
  * handles the profile page", whose grid runs edge to edge with 3:4 tiles).
  */
 /**
- * Every photo shows whole: a photo that isn't 3 by 4 sits inside its tile with plain bands instead
- * of being trimmed (developer, 2026-11-27: "its fine if it starts from the edge but dont cut the
- * photo", after a small side margin looked off). Most phone photos are 3 by 4 and fill the tile.
+ * Every photo fills its tile, centred, as on Instagram: a photo that isn't 3 by 4 loses an even
+ * strip at two edges (developer, 2026-11-27: the plain bands around tall photos looked odd,
+ * "align the picture well"). Most phone photos are 3 by 4 and fill the tile untouched.
  */
-const PHOTO_FIT = 'contain' as const;
+const PHOTO_FIT = 'cover' as const;
+const PHOTO_POSITION = 'center' as const;
 const COLUMNS = 3;
 const GAP = 2;
 /** Tiles are 3 wide to 4 high, like Instagram's profile grid. */
@@ -84,6 +85,7 @@ export function PostGrid({
               source={photoSource(post.photo_url)}
               style={{ width: '100%', height: '100%' }}
               contentFit={PHOTO_FIT}
+              contentPosition={PHOTO_POSITION}
               onError={onPhotoError}
             />
           ) : (
