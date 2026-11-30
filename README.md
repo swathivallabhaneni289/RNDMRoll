@@ -8,7 +8,16 @@ I took this from an idea to a working iPhone app by directing Claude, Anthropic'
 
 **Where it stands (November 27, 2026).** Version 1 runs end to end in the iOS Simulator, with the server on my Mac and the data and photos on Supabase. Everything is built except what waits for a real launch (listed below), and the automated tests pass.
 
-<!-- Screenshots and a short screen recording go here. -->
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/spin.png" width="200" alt="The Spin page after posting: today's song post, and the wheel with the next spin's countdown"><br><sub>Spin once a day, post what it lands on</sub></td>
+    <td align="center"><img src="docs/screenshots/board.png" width="200" alt="The Board: four friends' posts for today in two columns"><br><sub>The Board opens after you post</sub></td>
+    <td align="center"><img src="docs/screenshots/post.png" width="200" alt="A friend's post: the photo, the rating, likes and comments"><br><sub>Like it, comment, reply</sub></td>
+    <td align="center"><img src="docs/screenshots/profile.png" width="200" alt="A friend's profile: posts, streak, followers and a grid of every post"><br><sub>Every post lives on your profile</sub></td>
+  </tr>
+</table>
+
+<!-- A short screen recording goes here. -->
 
 ## The problem
 
