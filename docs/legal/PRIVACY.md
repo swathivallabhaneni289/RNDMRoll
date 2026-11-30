@@ -2,7 +2,7 @@
 
 # Privacy Policy
 
-Effective November 27, 2026
+Effective November 30, 2026
 
 This policy explains what RNDMRoll collects, why, who can see it and the choices you have. RNDMRoll is run by its developer ("we" or "us").
 
@@ -50,7 +50,7 @@ We don't sell your information or share it for advertising.
 
 ## Who can see what
 
-- People who follow you: in the app, only people whose follow request you accepted can see your posts, their photos, the comments on them and your followers and following lists. They see a day of your posts only after posting their own for that day. Before they post, they can see that you posted that day and your first name, but not your post.
+- People who follow you: in the app, only people whose follow request you accepted can see your posts, their photos, the comments on them and your followers and following lists. They can see your posts from earlier days. Your post for the current day shows to them only after they post their own for that day. Before they post, they can see that you posted that day and your first name, but not your post.
 - Anyone signed in: anyone with an account can find you by name or username, and you may appear in their suggestions. They can see your name, username, profile photo and bio, and how many posts, spins, followers and following you have, and your week streak. They cannot see your posts.
 - When you comment: everyone who can see the post sees your comment, with your name, username and profile photo.
 - When you like a post: only the person who posted it sees who liked it and when, with each name, username and profile photo, and how many people did. Everyone else sees only their own like. Your like shows only while you follow the person who posted it: if you unfollow, or they remove you as a follower, it stops showing and counting, and it comes back if they accept you again.

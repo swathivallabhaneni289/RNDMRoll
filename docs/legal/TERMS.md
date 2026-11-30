@@ -2,7 +2,7 @@
 
 # Terms of Use
 
-Effective November 23, 2026
+Effective November 30, 2026
 
 These terms are the rules for using RNDMRoll, the app where you spin a wheel once a day and post one real thing for the category it lands on. They are an agreement between you and the developer of RNDMRoll ("we" or "us").
 
@@ -33,7 +33,7 @@ Only post things you have the right to share. A photo of your own dinner is fine
 
 ## Who sees your posts
 
-Every account on RNDMRoll is private, and every follow is a request you can accept or decline. In the app, your posts are shown only to you and to the people whose request you accepted, and they see a day of your posts only after posting their own for that day. Admins can see a post or comment that someone reports, and the posts of an account while a report about it is open. Someone who reports a post of yours stops seeing it. Photo links stop working within an hour, as the Privacy Policy explains.
+Every account on RNDMRoll is private, and every follow is a request you can accept or decline. In the app, your posts are shown only to you and to the people whose request you accepted. They can see your posts from earlier days. Your post for the current day shows to them only after they post their own for that day. Admins can see a post or comment that someone reports, and the posts of an account while a report about it is open. Someone who reports a post of yours stops seeing it. Photo links stop working within an hour, as the Privacy Policy explains.
 
 People who are signed in can find your account by your name or username, so friends can find you and send a request. What they see before you accept is described in the Privacy Policy.
 

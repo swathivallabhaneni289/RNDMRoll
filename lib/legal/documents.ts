@@ -23,16 +23,17 @@ export type LegalDocument = {
 /** Where people write to RNDMRoll: one place, so it is changed once. */
 export const CONTACT_EMAIL = 'swathi.vallabhaneni289@gmail.com';
 
-const EFFECTIVE = 'November 23, 2026';
+const EFFECTIVE = 'November 30, 2026';
 
 /**
  * The Privacy Policy's own date, since it can change without the Terms (it did for what admins see,
  * 2026-10-29 and 2026-10-30). Both changed for private photos on 2026-11-13, for reports, hiding
  * and removals on 2026-11-17, and for second looks and password resets by 2026-11-23, the day they
  * went public. The Privacy Policy changed again for the sign-up code on 2026-11-24, and for likes
- * and the small fixes on 2026-11-27, the day they went public.
+ * and the small fixes on 2026-11-27, the day they went public. Both changed on 2026-11-30, the day
+ * it went public, for who sees posts: earlier days always, the current day after posting.
  */
-const PRIVACY_EFFECTIVE = 'November 27, 2026';
+const PRIVACY_EFFECTIVE = 'November 30, 2026';
 
 function paragraph(text: string): LegalBlock {
   return { kind: 'paragraph', text };
@@ -91,7 +92,7 @@ export const TERMS: LegalDocument = {
       heading: 'Who sees your posts',
       blocks: [
         paragraph(
-          'Every account on RNDMRoll is private, and every follow is a request you can accept or decline. In the app, your posts are shown only to you and to the people whose request you accepted, and they see a day of your posts only after posting their own for that day. Admins can see a post or comment that someone reports, and the posts of an account while a report about it is open. Someone who reports a post of yours stops seeing it. Photo links stop working within an hour, as the Privacy Policy explains.',
+          'Every account on RNDMRoll is private, and every follow is a request you can accept or decline. In the app, your posts are shown only to you and to the people whose request you accepted. They can see your posts from earlier days. Your post for the current day shows to them only after they post their own for that day. Admins can see a post or comment that someone reports, and the posts of an account while a report about it is open. Someone who reports a post of yours stops seeing it. Photo links stop working within an hour, as the Privacy Policy explains.',
         ),
         paragraph(
           'People who are signed in can find your account by your name or username, so friends can find you and send a request. What they see before you accept is described in the Privacy Policy.',
@@ -245,7 +246,7 @@ export const PRIVACY: LegalDocument = {
       heading: 'Who can see what',
       blocks: [
         list(
-          'People who follow you: in the app, only people whose follow request you accepted can see your posts, their photos, the comments on them and your followers and following lists. They see a day of your posts only after posting their own for that day. Before they post, they can see that you posted that day and your first name, but not your post.',
+          'People who follow you: in the app, only people whose follow request you accepted can see your posts, their photos, the comments on them and your followers and following lists. They can see your posts from earlier days. Your post for the current day shows to them only after they post their own for that day. Before they post, they can see that you posted that day and your first name, but not your post.',
           'Anyone signed in: anyone with an account can find you by name or username, and you may appear in their suggestions. They can see your name, username, profile photo and bio, and how many posts, spins, followers and following you have, and your week streak. They cannot see your posts.',
           'When you comment: everyone who can see the post sees your comment, with your name, username and profile photo.',
           'When you like a post: only the person who posted it sees who liked it and when, with each name, username and profile photo, and how many people did. Everyone else sees only their own like. Your like shows only while you follow the person who posted it: if you unfollow, or they remove you as a follower, it stops showing and counting, and it comes back if they accept you again.',
